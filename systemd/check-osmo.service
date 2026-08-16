@@ -1,0 +1,23 @@
+[Unit]
+Description=osmosis 노드 상태 점검 (systemd / RPC / 블록 높이)
+After=network-online.target
+Wants=network-online.target
+# osmosisd systemd 유닛이 있다면 그 뒤에 시작 (없으면 무시됨)
+#After=osmosisd.service
+After=cosmovisor.service
+
+[Service]
+Type=oneshot
+User=zenaad
+Group=zenaad
+WorkingDirectory=/opt/isekai-stalker
+ExecStart=/opt/isekai-stalker/check_osmo.sh
+StandardOutput=journal
+StandardError=journal
+TimeoutStartSec=30s
+# 하드닝
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/isekai-stalker /var/log/stalker
+PrivateTmp=true

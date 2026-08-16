@@ -1,0 +1,20 @@
+[Unit]
+Description=XPLA DAO 투표 마감 감시 (미투표 경고)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=zenaad
+Group=zenaad
+WorkingDirectory=/opt/isekai-stalker
+ExecStart=/opt/isekai-stalker/check_dao2vote.sh
+StandardOutput=journal
+StandardError=journal
+# LCD 페이지네이션 + 주소별 vote 조회. 프로포절이 많아도 90s 면 충분.
+TimeoutStartSec=90s
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/isekai-stalker /var/log/stalker
+PrivateTmp=true

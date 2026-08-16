@@ -1,0 +1,25 @@
+[Unit]
+Description=hermes IBC relayer pending packet 점검
+After=network-online.target
+Wants=network-online.target
+# hermes systemd 유닛이 있다면 그 뒤에 시작 (없으면 무시됨)
+After=hermes.service
+
+[Service]
+Type=oneshot
+User=zenaad
+Group=zenaad
+# hermes 는 보통 ~/.cargo/bin 에 설치돼 systemd 기본 PATH 로는 찾을 수 없으므로 명시
+Environment="PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/home/zenaad/.cargo/bin:/home/zenaad/.local/bin"
+WorkingDirectory=/opt/isekai-stalker
+ExecStart=/opt/isekai-stalker/check_hermes.sh
+StandardOutput=journal
+StandardError=journal
+# 채널마다 hermes RPC 왕복 + (선택) clear. 다수 ack clear 는 수 분 소요 가능.
+TimeoutStartSec=600s
+# 하드닝
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/isekai-stalker /var/log/stalker
+PrivateTmp=true

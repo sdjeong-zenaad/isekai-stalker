@@ -1,0 +1,23 @@
+[Unit]
+Description=xpla 노드 상태 점검 (systemd / RPC / 블록 높이)
+After=network-online.target
+Wants=network-online.target
+# xplad daemon 의 systemd 유닛이 있다면 그 뒤에 시작 (없으면 무시됨)
+After=xplad.service
+
+[Service]
+Type=oneshot
+User=zenaad
+Group=zenaad
+WorkingDirectory=/opt/isekai-stalker
+ExecStart=/opt/isekai-stalker/check_xpla.sh
+StandardOutput=journal
+StandardError=journal
+# curl 2회 + jq 파싱. CURL_TIMEOUT(=5s) × 2 + 여유. 30초면 충분.
+TimeoutStartSec=30s
+# 하드닝
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/isekai-stalker /var/log/stalker
+PrivateTmp=true

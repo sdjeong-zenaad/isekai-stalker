@@ -1,0 +1,26 @@
+[Unit]
+Description=api (pm2 cluster) 점검 — instance 상태 + HTTP health probe
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=zenaad
+Group=zenaad
+# pm2 는 사용자 환경 (npm-global / nvm) bin 에 설치되는 경우가 많으므로 PATH 명시.
+# install.sh 가 /home/zenaad 부분을 실제 SVC_USER 의 홈으로 치환하고,
+# NODE_TYPES 에 api/collector 가 포함되면 탐지된 pm2 디렉터리도 PATH 끝에 append 한다.
+Environment="PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/home/zenaad/.npm-global/bin:/home/zenaad/.local/bin"
+WorkingDirectory=/opt/isekai-stalker
+ExecStart=/opt/isekai-stalker/check_api.sh
+StandardOutput=journal
+StandardError=journal
+# pm2 jlist 가 hang 할 가능성 + HTTP probe + 알림 전송 — 60s 면 충분
+TimeoutStartSec=60s
+# 하드닝
+NoNewPrivileges=true
+ProtectSystem=strict
+# pm2 의 RPC 소켓(~/.pm2/*.sock) 이 SVC_USER 홈 아래에 있으므로 홈 읽기는 허용해야 한다.
+ProtectHome=read-only
+ReadWritePaths=/var/lib/isekai-stalker /var/log/stalker
+PrivateTmp=true

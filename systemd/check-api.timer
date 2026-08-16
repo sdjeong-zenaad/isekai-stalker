@@ -1,0 +1,16 @@
+[Unit]
+Description=api (pm2) 점검 주기 트리거
+
+[Timer]
+# 부팅 6분 후 첫 실행 (다른 timer 와 충돌 회피: gcp=3, collector=4, xpla=5, hermes=7),
+# 이후 5분마다 — API 는 사용자 트래픽을 받으므로 노드 점검보다 짧은 주기.
+OnBootSec=6min
+OnUnitActiveSec=5min
+# 정확도 (정확히 매분 정각이 아니어도 되므로 여유)
+AccuracySec=60s
+# 시스템이 꺼져 있어 놓쳐도 문제 없음
+Persistent=false
+Unit=check-api.service
+
+[Install]
+WantedBy=timers.target

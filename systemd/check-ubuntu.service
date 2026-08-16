@@ -1,0 +1,23 @@
+[Unit]
+Description=Ubuntu 패키지 업데이트 점검 (보안 업데이트 + 재부팅 필요 마커)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=zenaad
+Group=zenaad
+WorkingDirectory=/opt/isekai-stalker
+ExecStart=/opt/isekai-stalker/check_ubuntu.sh
+# stdout/stderr 는 journald 로 자동 수집된다.
+# 조회: journalctl -u check-ubuntu.service
+StandardOutput=journal
+StandardError=journal
+# apt-check 는 캐시 기반이라 빠르지만 Slack 전송까지 여유 30s.
+TimeoutStartSec=30s
+# 하드닝
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/isekai-stalker /var/log/stalker
+PrivateTmp=true

@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# =============================================================================
+# show-checker.sh.skel — `show-checker.sh` 의 템플릿 (skel = skeleton).
+# install.sh 가 placeholder 를 치환한 뒤 SVC_USER 홈에 `~/show-checker.sh` 로
+# 배치하기 위한 원본이며, 이 파일 자체를 직접 실행하지 마세요.
+#
+# 치환 규칙:
+#   `__NODE_UNIT_FLAGS__` → install.sh 가 활성 노드 점검 service 의 `-u` 플래그
+#                            목록으로 치환합니다.
+#     예 1) NODE_TYPES="xpla collector"
+#           → `-u check-xpla.service -u check-collector.service`
+#     예 2) NODE_TYPES="gcp" (gcp 단독)
+#           → `` (빈 문자열, check-gcp.service + check-gcp-boot.service 만 추적)
+#     예 3) NODE_TYPES="xpla ubuntu"
+#           → `-u check-xpla.service -u check-ubuntu.service`
+#     예 4) NODE_TYPES="xpla dao2vote"
+#           → `-u check-xpla.service -u check-dao2vote.service`
+#
+# 배치 위치:
+#   SVC_USER (기본 zenaad) 의 홈디렉터리 → `~/show-checker.sh`
+#
+# 운영 머신에서 직접 호출 (운영 계정으로 ssh 접속 후):
+#   ~/show-checker.sh
+# =============================================================================
+
+journalctl -o short-iso -u check-gcp.service -u check-gcp-boot.service __NODE_UNIT_FLAGS__ --since today -f
+
+systemctl list-timers --all | grep check-

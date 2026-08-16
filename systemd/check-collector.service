@@ -1,0 +1,26 @@
+[Unit]
+Description=collector (pm2 / XPLA) 점검 — 처리 블록 vs 체인 헤드 비교
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=zenaad
+Group=zenaad
+# pm2 는 사용자 환경 (npm-global / nvm) bin 에 설치되는 경우가 많으므로 PATH 명시.
+# install.sh 가 /home/zenaad 부분을 실제 SVC_USER 의 홈으로 치환한다.
+Environment="PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/home/zenaad/.npm-global/bin:/home/zenaad/.local/bin"
+WorkingDirectory=/opt/isekai-stalker
+ExecStart=/opt/isekai-stalker/check_collector.sh
+StandardOutput=journal
+StandardError=journal
+# pm2 jlist 가 hang 할 가능성 (daemon 죽음 등) — 60s 면 충분
+TimeoutStartSec=60s
+# 하드닝
+NoNewPrivileges=true
+ProtectSystem=strict
+# pm2 의 RPC 소켓(~/.pm2/*.sock) 과 out log(~/.pm2/logs/*) 가 SVC_USER 홈 아래에 있으므로
+# 홈 읽기는 허용해야 한다. read-only 면 소켓 연결도 가능하다.
+ProtectHome=read-only
+ReadWritePaths=/var/lib/isekai-stalker /var/log/stalker
+PrivateTmp=true
