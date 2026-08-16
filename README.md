@@ -14,7 +14,7 @@ Cosmos SDK 기반 풀노드/검증자 노드와 그 노드가 올라가 있는
 | `config.env`          | 공통 설정(Slack Webhook, 임계값, RPC 엔드포인트, cooldown 등). **gitignored**. 모든 점검 스크립트가 `source` 하여 사용                    |
 | `ibc.env.sample`      | hermes 전용 설정 템플릿. git 에 올리는 파일. 복사해 `ibc.env` 로 사용                                                                     |
 | `ibc.env`             | hermes 전용 설정(채널 목록, hermes 바이너리/config 경로, pending 임계 등). **gitignored**. `check_hermes.sh` 가 추가로 `source` 한다       |
-| `check_gcp.sh`        | GCP 인스턴스 리소스 점검 (CPU / RAM / Swap / Disk)                                                                                       |
+| `check_gcp.sh`        | GCP 인스턴스 리소스 점검 (CPU / RAM / Swap / Disk) + 지정 디렉터리 직계 파일명 목록 변경 감시                                           |
 | `check_xpla.sh`       | XPLA 체인 노드 (xplad daemon) 상태 점검 (systemd / RPC / catching\_up / 블록 높이 비교)                                                  |
 | `check_osmo.sh`       | osmosis 노드 상태 점검 (systemd / RPC / catching\_up / 블록 높이 비교)                                                                   |
 | `check_hermes.sh`     | hermes IBC relayer pending packet 점검 (systemd / xpla 측 `query packet pending`)                                                        |
@@ -85,6 +85,8 @@ sudo install -d -o "$(whoami)" -g "$(id -gn)" -m 755 /var/log/stalker
 | `DISK_THRESHOLD`              | `85`                               | Disk 사용률(%) 임계                                                                                      |
 | `DISK_MOUNTPOINTS`            | `""` (`/` 만)                      | 점검할 마운트 포인트(공백 구분). 비우면 `/` 만                                                           |
 | `GCP_BOOT_NOTIFY`             | `1`                                | 재부팅 후 SSH 가능 정보 알림 (`1` = 켜기). `check-gcp-boot.service` 가 `check_gcp.sh --boot` 호출         |
+| `GCP_WATCH_DIRS`              | `""` (생략)                        | 직계 파일·디렉터리 이름 감시 경로(공백 구분). 비우면 점검 안 함. 재귀하지 않음                            |
+| `GCP_WATCH_DIFF_MAX`          | `40`                               | Slack 본문에 나열할 추가/삭제 파일명 최대 개수 (각각). 초과분은 `외 N개`                                 |
 | `XPLAD_LOCAL_RPC`             | `http://localhost:26657`           | 로컬 xplad RPC                                                                                           |
 | `XPLAD_PUBLIC_RPC`            | `https://dimension-rpc.xpla.dev`   | 비교용 public RPC. testnet 은 `https://cube-rpc.xpla.dev`                                                |
 | `XPLAD_HEIGHT_DIFF_THRESHOLD` | `20`                               | xplad 로컬-퍼블릭 블록 높이 허용 차이                                                                    |
@@ -418,6 +420,7 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 | ------------------ | ---------------------------------------------------------------------- | ----------------- |
 | `gcp`              | CPU/RAM/Swap/Disk 임계 초과                                            | `check_gcp.sh`    |
 | `gcp-booted`       | 재부팅 후 SSH 가능 (boot_id 당 1회, 쿨다운 없음)                       | `check_gcp.sh --boot` |
+| `gcp-dirwatch`     | `GCP_WATCH_DIRS` 직계 파일명 목록 변경 (스냅샷 기준 1회, 쿨다운 없음) | `check_gcp.sh`    |
 | `xplad-service`    | `systemctl is-active xplad` 실패                                       | `check_xplad.sh`  |
 | `xplad-rpc`        | 로컬 xplad RPC `/status` 응답 없음 / 파싱 실패                         | `check_xplad.sh`  |
 | `xplad-status`     | xplad `catching_up=true` 또는 블록 높이 차이 초과                      | `check_xplad.sh`  |
@@ -607,6 +610,7 @@ DAO2VOTE_VOTER_ADDRESS="xpla1yourvalidatoroperatororaccount..."
 2. `LC_ALL=C free` 출력을 `awk` 로 파싱하여 RAM / Swap 사용률
 3. `DISK_MOUNTPOINTS` 의 각 경로에 대해 `df -P` 사용률
 4. 임계 초과 항목이 있으면 한 번에 모아 Slack 알림 (key=`gcp`)
+5. `GCP_WATCH_DIRS` 가 있으면 각 경로의 직계 항목 이름(`ls -1A`)을 `$STATE_DIR/last_dirwatch.*` 와 비교. 첫 관측은 기준선만 저장. 이후 추가/삭제되면 `:warning:` 알림 (key=`gcp-dirwatch`). Slack 성공 후에만 스냅샷 갱신. `ALERT_COOLDOWN` 없음. 내용은 비교하지 않으며 재귀하지 않음
 
 `--boot` (`check-gcp-boot.service`, 모든 인스턴스에서 부팅 1회):
 1. `GCP_BOOT_NOTIFY=0` 이면 skip

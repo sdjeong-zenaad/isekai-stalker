@@ -3,10 +3,12 @@
 # check_gcp.sh
 # GCP 인스턴스의 CPU / RAM / Swap / Disk 사용량을 점검하여
 # config.env 에 정의된 임계값을 초과할 경우 Slack 으로 알림을 전송한다.
+# GCP_WATCH_DIRS 가 있으면 해당 디렉터리의 직계 파일/디렉터리 이름 목록이
+# 이전 점검과 달라졌을 때도 경고한다 (내용은 비교하지 않음).
 # `--boot` 는 재부팅 후 ssh.service + 네트워크 준비 시점에 SSH 접속 가능 정보를 보낸다.
 #
 # 사용법:
-#   ./check_gcp.sh                # 임계값 초과 시에만 알림
+#   ./check_gcp.sh                # 임계값 초과 / 감시 디렉터리 목록 변경 시에만 알림
 #   ./check_gcp.sh --verbose      # 항상 현재 사용량을 stdout 에 출력
 #   ./check_gcp.sh --boot         # 재부팅 후 SSH 가능 정보 알림 (boot_id 당 1회)
 #   ./check_gcp.sh --boot --verbose
@@ -32,6 +34,10 @@ _pre_state_set=0
 [ "${STATE_DIR+set}" = set ] && { _pre_state="$STATE_DIR"; _pre_state_set=1; }
 _pre_slack_set=0
 [ "${SLACK_WEBHOOK_URL+set}" = set ] && { _pre_slack="$SLACK_WEBHOOK_URL"; _pre_slack_set=1; }
+_pre_watch_set=0
+[ "${GCP_WATCH_DIRS+set}" = set ] && { _pre_watch="$GCP_WATCH_DIRS"; _pre_watch_set=1; }
+_pre_watch_max_set=0
+[ "${GCP_WATCH_DIFF_MAX+set}" = set ] && { _pre_watch_max="$GCP_WATCH_DIFF_MAX"; _pre_watch_max_set=1; }
 
 if [ ! -r "$ENV_FILE" ]; then
     printf '[ERROR] env 파일을 찾을 수 없습니다: %s\n' "$ENV_FILE" >&2
@@ -43,6 +49,8 @@ fi
 [ "$_pre_gcp_boot_set" -eq 1 ] && GCP_BOOT_NOTIFY="$_pre_gcp_boot"
 [ "$_pre_state_set" -eq 1 ] && STATE_DIR="$_pre_state"
 [ "$_pre_slack_set" -eq 1 ] && SLACK_WEBHOOK_URL="$_pre_slack"
+[ "$_pre_watch_set" -eq 1 ] && GCP_WATCH_DIRS="$_pre_watch"
+[ "$_pre_watch_max_set" -eq 1 ] && GCP_WATCH_DIFF_MAX="$_pre_watch_max"
 
 VERBOSE=0
 BOOT_NOTIFY=0
@@ -58,6 +66,9 @@ for arg in "$@"; do
 done
 
 GCP_BOOT_NOTIFY="${GCP_BOOT_NOTIFY:-1}"
+GCP_WATCH_DIRS="${GCP_WATCH_DIRS:-}"
+# Slack 본문에 나열할 파일명 최대 개수 (추가/삭제 각각)
+GCP_WATCH_DIFF_MAX="${GCP_WATCH_DIFF_MAX:-40}"
 
 log() {
     [ "$VERBOSE" -eq 1 ] && printf '%s %s\n' "$(date '+%F %T')" "$*"
@@ -237,6 +248,189 @@ get_disk_usage() {
 gt() { awk -v a="$1" -v b="$2" 'BEGIN{exit !(a+0 > b+0)}'; }
 
 # -----------------------------------------------------------------------------
+# 디렉터리 직계 항목 이름 감시
+#   GCP_WATCH_DIRS 공백 구분. 재귀하지 않음 (하위는 경로를 따로 넣는다).
+#   첫 관측은 기준선만 저장 (알림 없음). 이후 이름 목록이 달라지면 경고.
+#   ALERT_COOLDOWN 을 쓰지 않는다. Slack 성공 후에만 스냅샷을 갱신해
+#   전송 실패 시 다음 타이머가 같은 변경을 재시도한다.
+# -----------------------------------------------------------------------------
+dirwatch_state_file() {
+    d="$1"
+    state_dir="${STATE_DIR:-/var/lib/isekai-stalker}"
+    sum=$(printf '%s' "$d" | cksum | awk '{print $1 "-" $2}')
+    printf '%s/last_dirwatch.%s' "$state_dir" "$sum"
+}
+
+# 직계 이름만 stdout 에 정렬 출력. 디렉터리 없거나 읽기 불가하면 return 1.
+dirwatch_names() {
+    d="$1"
+    [ -d "$d" ] && [ -r "$d" ] || return 1
+    command ls -1A "$d" 2>/dev/null | LC_ALL=C sort
+}
+
+dirwatch_strip_header() {
+    awk 'p { print } /^---$/ { p=1 }' "$1" 2>/dev/null || true
+}
+
+# stdin 이름들을 Slack 줄로. 최대 max 개만 표시하고 나머지는 "외 N개".
+dirwatch_excerpt() {
+    max="$1"
+    n=0
+    shown=0
+    while IFS= read -r name; do
+        [ -n "$name" ] || continue
+        n=$((n + 1))
+        if [ "$n" -le "$max" ]; then
+            printf '\n  `%s`' "$name"
+            shown=$((shown + 1))
+        fi
+    done
+    extra=$((n - shown))
+    if [ "$extra" -gt 0 ]; then
+        printf '\n  … 외 %s개' "$extra"
+    fi
+}
+
+dirwatch_write_snap() {
+    snap="$1"
+    d="$2"
+    status="$3"
+    names_file="$4"
+    tmp="${snap}.tmp.$$"
+    {
+        printf '%s\n' '# dirwatch-v1'
+        printf '# dir=%s\n' "$d"
+        printf '# status=%s\n' "$status"
+        printf '%s\n' '---'
+        cat "$names_file"
+    } > "$tmp" || { rm -f "$tmp"; return 1; }
+    mv "$tmp" "$snap"
+}
+
+# 변경이 있으면 1 (알림 성공/실패 무관, 호출 측에서 비정상 종료로 취급).
+# 변경 없거나 미설정이면 0.
+check_watch_dirs() {
+    [ -n "$GCP_WATCH_DIRS" ] || return 0
+
+    state_dir="${STATE_DIR:-/var/lib/isekai-stalker}"
+    if ! mkdir -p "$state_dir" 2>/dev/null || [ ! -w "$state_dir" ]; then
+        info "[ERROR] STATE_DIR 쓰기 불가: $state_dir"
+        return 1
+    fi
+
+    work=$(mktemp -d 2>/dev/null || true)
+    if [ -z "$work" ]; then
+        work="${state_dir}/dirwatch.tmp.$$"
+        mkdir -p "$work" || { info "[ERROR] dirwatch 임시 디렉터리 생성 실패"; return 1; }
+    fi
+
+    changed=0
+    body=""
+    persist=""
+    idx=0
+
+    for d in $GCP_WATCH_DIRS; do
+        # 루트만 예외, 그 외 trailing slash 제거
+        [ "$d" != "/" ] && d="${d%/}"
+        idx=$((idx + 1))
+        names="$work/$idx.names"
+        snap=$(dirwatch_state_file "$d")
+        if dirwatch_names "$d" > "$names"; then
+            status="ok"
+            count=$(awk 'END { print NR }' "$names")
+            log "DIRWATCH ${d}: ${count} entries"
+        else
+            status="missing"
+            : > "$names"
+            info "DIRWATCH ${d}: 디렉터리 없음 또는 읽기 불가"
+        fi
+
+        if [ ! -r "$snap" ]; then
+            if dirwatch_write_snap "$snap" "$d" "$status" "$names"; then
+                info "DIRWATCH ${d}: 기준선 저장 (status=$status, 알림 없음)"
+            else
+                info "[ERROR] DIRWATCH 기준선 기록 실패: $snap"
+            fi
+            continue
+        fi
+
+        prev="$work/$idx.prev"
+        dirwatch_strip_header "$snap" > "$prev"
+        prev_status=$(awk -F= '/^# status=/{print $2; exit}' "$snap" 2>/dev/null || echo ok)
+
+        if [ "$status" = "$prev_status" ] && cmp -s "$prev" "$names"; then
+            continue
+        fi
+
+        changed=1
+        persist="${persist} ${idx}"
+        printf '%s\n' "$snap" > "$work/$idx.snap"
+        printf '%s\n' "$d" > "$work/$idx.dir"
+        printf '%s\n' "$status" > "$work/$idx.status"
+
+        added=$(comm -13 "$prev" "$names")
+        removed=$(comm -23 "$prev" "$names")
+        if [ -n "$added" ]; then
+            added_n=$(printf '%s\n' "$added" | awk 'END { print NR }')
+        else
+            added_n=0
+        fi
+        if [ -n "$removed" ]; then
+            removed_n=$(printf '%s\n' "$removed" | awk 'END { print NR }')
+        else
+            removed_n=0
+        fi
+
+        info "DIRWATCH ${d}: 목록 변경 (status ${prev_status}->${status}, +${added_n} -${removed_n})"
+
+        body="${body}\n• \`${d}\`"
+        if [ "$status" = "missing" ]; then
+            body="${body} — 없음 또는 읽기 불가"
+        elif [ "$prev_status" = "missing" ] && [ "$status" = "ok" ]; then
+            body="${body} — 다시 읽힘"
+        fi
+        body="${body}  (+${added_n} / -${removed_n})"
+
+        if [ "$added_n" -gt 0 ]; then
+            names_ex=$(printf '%s\n' "$added" | dirwatch_excerpt "$GCP_WATCH_DIFF_MAX")
+            body="${body}\n  추가:${names_ex}"
+        fi
+        if [ "$removed_n" -gt 0 ]; then
+            names_ex=$(printf '%s\n' "$removed" | dirwatch_excerpt "$GCP_WATCH_DIFF_MAX")
+            body="${body}\n  삭제:${names_ex}"
+        fi
+    done
+
+    if [ "$changed" -eq 0 ]; then
+        rm -rf "$work"
+        return 0
+    fi
+
+    header=":warning: *[${INSTANCE_NAME}] 감시 디렉터리 파일 목록 변경*"
+    msg=$(printf '%s%s' "$header" "$body")
+
+    send_ok=0
+    if send_slack "$msg"; then
+        send_ok=1
+        info "alert sent (key=gcp-dirwatch)"
+        for i in $persist; do
+            snap=$(cat "$work/$i.snap")
+            d=$(cat "$work/$i.dir")
+            status=$(cat "$work/$i.status")
+            if ! dirwatch_write_snap "$snap" "$d" "$status" "$work/$i.names"; then
+                info "[ERROR] DIRWATCH 스냅샷 기록 실패: $snap"
+                send_ok=0
+            fi
+        done
+    else
+        info "DIRWATCH 알림 실패 (slack) — 스냅샷 유지, 다음 점검에서 재시도"
+    fi
+
+    rm -rf "$work"
+    return 1
+}
+
+# -----------------------------------------------------------------------------
 # 점검 실행
 # -----------------------------------------------------------------------------
 cpu=$(get_cpu_usage)
@@ -277,13 +471,19 @@ done
 # -----------------------------------------------------------------------------
 # 알림
 # -----------------------------------------------------------------------------
+rc=0
+
 if [ -n "$alerts" ]; then
     header=":rotating_light: *[${INSTANCE_NAME}] GCP 리소스 임계치 초과*"
     body=$(printf '%s\n현재 사용량: CPU=%s%%  RAM=%s%%  Swap=%s%%\n\n%s' \
         "$header" "$cpu" "$ram" "$swap" "$alerts")
     notify "gcp" "$body"
-    exit 1
+    rc=1
 fi
 
-info "OK"
-exit 0
+check_watch_dirs || rc=1
+
+if [ "$rc" -eq 0 ]; then
+    info "OK"
+fi
+exit "$rc"
