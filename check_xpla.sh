@@ -6,6 +6,7 @@
 #   - catching_up 플래그 (true 면 동기화 중 → 알림)
 #   - public RPC 와의 블록 높이 차이 (HEIGHT_DIFF_THRESHOLD 초과 시 알림)
 #   - (선택) systemd 서비스 active 여부
+#   - FCD/LCD XPLA total supply 값이 직전 점검과 다르면 알림 (로컬 노드와 무관)
 # 이상 감지 시 Slack 으로 알림 전송.
 #
 # 참고: XPLAD_* 환경변수 / xplad-* 쿨다운 키 / "xplad 서비스" 라는 표현은
@@ -89,6 +90,7 @@ send_slack() {
 #     xplad-service : systemd 서비스 비활성
 #     xplad-rpc     : 로컬 RPC 응답 불가
 #     xplad-status  : catching_up / 블록 높이 차이
+#     xplad-supply  : FCD/LCD total supply 변경 (쿨다운 없음, 스냅샷 기준)
 # -----------------------------------------------------------------------------
 notify() {
     key="$1"
@@ -110,6 +112,138 @@ notify() {
         info "alert suppressed (key=$key, ${diff}s since last < cooldown ${cooldown}s)"
     fi
 }
+
+# -----------------------------------------------------------------------------
+# XPLA total supply 감시 (로컬 노드와 독립)
+#   FCD: 사람이 읽는 XPLA 단위 문자열
+#   LCD: axpla 최소단위 amount
+#   첫 관측은 기준선만 저장. 이후 값이 달라지면 경고.
+#   ALERT_COOLDOWN 없음. Slack 시도 후에만 스냅샷을 갱신한다.
+# -----------------------------------------------------------------------------
+supply_trim() {
+    printf '%s' "$1" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'
+}
+
+supply_http_get() {
+    curl -sS --max-time "${CURL_TIMEOUT:-5}" "$1" 2>/dev/null || true
+}
+
+supply_write_snap() {
+    snap="$1"
+    fcd="$2"
+    lcd="$3"
+    tmp="${snap}.tmp.$$"
+    printf 'fcd=%s\nlcd=%s\n' "$fcd" "$lcd" > "$tmp" || { rm -f "$tmp"; return 1; }
+    mv "$tmp" "$snap"
+}
+
+# 변경이 있어 알림했으면 1, 아니면 0 (조회 실패만이면 0)
+check_xpla_supply() {
+    [ "${XPLAD_SUPPLY_WATCH:-1}" = "1" ] || return 0
+
+    fcd_url="${XPLAD_SUPPLY_FCD_URL:-https://dimension-fcd.xpla.dev/v1/bank/xplasupply/total}"
+    lcd_url="${XPLAD_SUPPLY_LCD_URL:-https://dimension-lcd.xpla.dev/cosmos/bank/v1beta1/supply/by_denom?denom=axpla}"
+    state_dir="${STATE_DIR:-/var/lib/isekai-stalker}"
+    snap="${state_dir}/last_xpla_supply"
+
+    if ! mkdir -p "$state_dir" 2>/dev/null || [ ! -w "$state_dir" ]; then
+        info "[ERROR] STATE_DIR 쓰기 불가: $state_dir"
+        return 1
+    fi
+
+    fcd_now=""
+    lcd_now=""
+    fcd_raw=$(supply_http_get "$fcd_url")
+    fcd_raw=$(supply_trim "$fcd_raw")
+    case "$fcd_raw" in
+        ''|*[!0-9.]*)
+            info "xpla supply FCD 조회 실패 또는 파싱 불가: ${fcd_url}"
+            ;;
+        *)
+            fcd_now="$fcd_raw"
+            log "supply FCD=${fcd_now}"
+            ;;
+    esac
+
+    lcd_raw=$(supply_http_get "$lcd_url")
+    lcd_amt=$(printf '%s' "$lcd_raw" | jq -r '.amount.amount // empty' 2>/dev/null || true)
+    lcd_amt=$(supply_trim "$lcd_amt")
+    case "$lcd_amt" in
+        ''|*[!0-9]*)
+            info "xpla supply LCD 조회 실패 또는 파싱 불가: ${lcd_url}"
+            ;;
+        *)
+            lcd_now="$lcd_amt"
+            log "supply LCD axpla=${lcd_now}"
+            ;;
+    esac
+
+    if [ -z "$fcd_now" ] && [ -z "$lcd_now" ]; then
+        return 0
+    fi
+
+    prev_fcd=""
+    prev_lcd=""
+    if [ -r "$snap" ]; then
+        prev_fcd=$(awk -F= '/^fcd=/{print substr($0,5); exit}' "$snap")
+        prev_lcd=$(awk -F= '/^lcd=/{print substr($0,5); exit}' "$snap")
+    fi
+
+    # 이번 조회 실패한 쪽은 이전 값을 유지해 다음 비교 기준이 비지 않게 한다
+    save_fcd="$fcd_now"
+    save_lcd="$lcd_now"
+    [ -n "$save_fcd" ] || save_fcd="$prev_fcd"
+    [ -n "$save_lcd" ] || save_lcd="$prev_lcd"
+
+    if [ ! -r "$snap" ]; then
+        if supply_write_snap "$snap" "$save_fcd" "$save_lcd"; then
+            info "xpla supply 기준선 저장 (FCD=${save_fcd:-N/A}, LCD=${save_lcd:-N/A}, 알림 없음)"
+        else
+            info "[ERROR] xpla supply 기준선 기록 실패: $snap"
+        fi
+        return 0
+    fi
+
+    changed=0
+    body=""
+    fill=0
+    if [ -n "$fcd_now" ] && [ -z "$prev_fcd" ]; then
+        fill=1
+        info "xpla supply FCD 기준선 보완: ${fcd_now}"
+    elif [ -n "$fcd_now" ] && [ -n "$prev_fcd" ] && [ "$fcd_now" != "$prev_fcd" ]; then
+        changed=1
+        info "xpla supply FCD 변경: ${prev_fcd} → ${fcd_now}"
+        body="${body}\n• FCD \`${fcd_url}\`\n  \`${prev_fcd}\` → \`${fcd_now}\`"
+    fi
+    if [ -n "$lcd_now" ] && [ -z "$prev_lcd" ]; then
+        fill=1
+        info "xpla supply LCD 기준선 보완: ${lcd_now}"
+    elif [ -n "$lcd_now" ] && [ -n "$prev_lcd" ] && [ "$lcd_now" != "$prev_lcd" ]; then
+        changed=1
+        info "xpla supply LCD 변경: ${prev_lcd} → ${lcd_now}"
+        body="${body}\n• LCD \`${lcd_url}\`\n  \`${prev_lcd}\` → \`${lcd_now}\` axpla"
+    fi
+
+    if [ "$changed" -eq 0 ]; then
+        if [ "$fill" -eq 1 ]; then
+            supply_write_snap "$snap" "$save_fcd" "$save_lcd" || \
+                info "[ERROR] xpla supply 기준선 보완 기록 실패: $snap"
+        fi
+        return 0
+    fi
+
+    header=":warning: *[${INSTANCE_NAME}] XPLA total supply 변경*"
+    msg=$(printf '%s%s' "$header" "$body")
+    send_slack "$msg"
+    info "alert sent (key=xplad-supply)"
+    if ! supply_write_snap "$snap" "$save_fcd" "$save_lcd"; then
+        info "[ERROR] xpla supply 스냅샷 기록 실패: $snap"
+    fi
+    return 1
+}
+
+supply_rc=0
+check_xpla_supply || supply_rc=1
 
 # -----------------------------------------------------------------------------
 # 1) systemd 서비스 상태 점검 (옵션)
@@ -197,6 +331,10 @@ if [ -n "$alerts" ]; then
     body=$(printf '%s\n• local_height: %s\n• public_height: %s\n• latest_block_time: %s\n\n%s' \
         "$header" "$local_height" "${public_height:-N/A}" "$local_time" "$alerts")
     notify "xplad-status" "$body"
+    exit 1
+fi
+
+if [ "$supply_rc" -ne 0 ]; then
     exit 1
 fi
 

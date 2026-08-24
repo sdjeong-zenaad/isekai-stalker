@@ -15,7 +15,7 @@ Cosmos SDK 기반 풀노드/검증자 노드와 그 노드가 올라가 있는
 | `ibc.env.sample`      | hermes 전용 설정 템플릿. git 에 올리는 파일. 복사해 `ibc.env` 로 사용                                                                     |
 | `ibc.env`             | hermes 전용 설정(채널 목록, hermes 바이너리/config 경로, pending 임계 등). **gitignored**. `check_hermes.sh` 가 추가로 `source` 한다       |
 | `check_gcp.sh`        | GCP 인스턴스 리소스 점검 (CPU / RAM / Swap / Disk) + 지정 디렉터리 직계 파일명 목록 변경 감시                                           |
-| `check_xpla.sh`       | XPLA 체인 노드 (xplad daemon) 상태 점검 (systemd / RPC / catching\_up / 블록 높이 비교)                                                  |
+| `check_xpla.sh`       | XPLA 체인 노드 (xplad daemon) 상태 점검 (systemd / RPC / catching\_up / 블록 높이 비교) + FCD/LCD total supply 변경 감시                 |
 | `check_osmo.sh`       | osmosis 노드 상태 점검 (systemd / RPC / catching\_up / 블록 높이 비교)                                                                   |
 | `check_hermes.sh`     | hermes IBC relayer pending packet 점검 (systemd / xpla 측 `query packet pending`)                                                        |
 | `check_collector.sh`  | pm2 기반 XPLA collector 의 처리 블록이 체인 헤드를 잘 따라가는지 점검 (pm2 jlist + out log 파싱 + public RPC 비교)                       |
@@ -91,6 +91,9 @@ sudo install -d -o "$(whoami)" -g "$(id -gn)" -m 755 /var/log/stalker
 | `XPLAD_PUBLIC_RPC`            | `https://dimension-rpc.xpla.dev`   | 비교용 public RPC. testnet 은 `https://cube-rpc.xpla.dev`                                                |
 | `XPLAD_HEIGHT_DIFF_THRESHOLD` | `20`                               | xplad 로컬-퍼블릭 블록 높이 허용 차이                                                                    |
 | `XPLAD_SERVICE`               | `xplad`                            | xplad systemd 서비스 이름. 빈 문자열이면 점검 생략                                                       |
+| `XPLAD_SUPPLY_WATCH`          | `1`                                | XPLA total supply 변경 감시 (`1` = 켜기). 로컬 노드와 무관                                               |
+| `XPLAD_SUPPLY_FCD_URL`        | FCD `xplasupply/total`             | FCD total supply (XPLA 단위). 값이 바뀌면 경고                                                           |
+| `XPLAD_SUPPLY_LCD_URL`        | LCD `supply/by_denom?denom=axpla`  | LCD axpla supply. 값이 바뀌면 경고                                                                       |
 | `OSMO_LOCAL_RPC`              | `http://localhost:26657`           | 로컬 osmosis RPC                                                                                         |
 | `OSMO_PUBLIC_RPC`             | `https://rpc.osmosis.zone`         | 비교용 osmosis mainnet public RPC                                                                        |
 | `OSMO_HEIGHT_DIFF_THRESHOLD`  | `40`                               | osmosis 로컬-퍼블릭 블록 높이 허용 차이                                                                  |
@@ -211,7 +214,7 @@ rm -f /var/lib/isekai-stalker/last_boot_id
 | -------------------- | ------- | ----------------------------------------------------------------------------------------------------------------- |
 | `check_gcp.sh`       | **5분** | 리소스 임계 초과는 보통 지속 이벤트. 1분은 일시 스파이크로 false-positive 증가                                    |
 | `check_gcp.sh --boot` | **부팅 1회** | `check-gcp-boot.service`: `ssh.service` + `network-online` 이후. SSH 접속 가능 시점 알림                    |
-| `check_xpla.sh`      | **2분** | XPLA 블록 ~5초/블록. 검증자라면 jail 위험 회피 위해 빠른 감지가 가치 있음. public RPC 부담 30회/시간으로 매너 OK  |
+| `check_xpla.sh`      | **1분** | XPLA 블록 ~5초/블록 + total supply 변경을 빨리 보기 위해 1분. public RPC/FCD/LCD 부담은 분당 수 회 수준          |
 | `check_osmo.sh`      | **2분** | osmosis 블록 ~6초/블록. 동일한 이유로 2분 권장                                                                    |
 | `check_hermes.sh`    | **5분** | IBC pending 은 1~2 블록 즉시 처리되는 게 정상. 5분 후에도 남아있으면 stuck 가능성 → 점검 부담도 낮음              |
 | `check_collector.sh` | **3분** | XPLA 블록 ~5s × 임계 30블록 ≈ 2.5분. 3분 간격이면 한 주기 안에 임계 위반을 잡아낼 수 있음                         |
@@ -395,7 +398,7 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 */5 * * * * zenaad /opt/isekai-stalker/check_gcp.sh    >> /var/log/stalker/check_gcp.log    2>&1
 
 # xpla 노드 인스턴스에만
-*/2 * * * * zenaad /opt/isekai-stalker/check_xpla.sh   >> /var/log/stalker/check_xpla.log   2>&1
+* * * * * zenaad /opt/isekai-stalker/check_xpla.sh     >> /var/log/stalker/check_xpla.log   2>&1
 
 # osmo 노드 인스턴스에만 (xpla 라인과 같이 두지 말 것)
 # */2 * * * * zenaad /opt/isekai-stalker/check_osmo.sh   >> /var/log/stalker/check_osmo.log   2>&1
@@ -425,6 +428,7 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 | `xplad-rpc`        | 로컬 xplad RPC `/status` 응답 없음 / 파싱 실패                         | `check_xplad.sh`  |
 | `xplad-status`     | xplad `catching_up=true` 또는 블록 높이 차이 초과                      | `check_xplad.sh`  |
 | `xplad-public-rpc` | xplad public RPC `/status` 응답 없음 (외부 의존성, 로컬 노드는 정상)   | `check_xplad.sh`  |
+| `xplad-supply`     | FCD/LCD XPLA total supply 가 직전 점검과 다름 (스냅샷 기준, 쿨다운 없음) | `check_xpla.sh` |
 | `osmo-service`     | `systemctl is-active osmosisd` 실패                                    | `check_osmo.sh`   |
 | `osmo-rpc`         | 로컬 osmosis RPC `/status` 응답 없음 / 파싱 실패                       | `check_osmo.sh`   |
 | `osmo-status`      | osmosis `catching_up=true` 또는 블록 높이 차이 초과                    | `check_osmo.sh`   |
@@ -620,11 +624,12 @@ DAO2VOTE_VOTER_ADDRESS="xpla1yourvalidatoroperatororaccount..."
 5. 인스턴스 내부에서 `sshd` + 네트워크가 뜬 시점이지, GCP 방화벽/IAP 개방 여부는 확인하지 않음
 
 ### `check_xpla.sh`
-1. `systemctl is-active "$XPLAD_SERVICE"` — 실패 시 즉시 알림 (key=`xplad-service`) 후 종료
-2. `${XPLAD_LOCAL_RPC}/status` — 미응답/파싱 실패 시 알림 (key=`xplad-rpc`) 후 종료
-3. `sync_info.catching_up == true` 또는 public RPC 와 높이 차이 > `XPLAD_HEIGHT_DIFF_THRESHOLD` → 알림 (key=`xplad-status`)
-4. public RPC 미응답 시 별도 알림 (key=`xplad-public-rpc`)
-5. 알림 본문에 `local_height`, `public_height`, `latest_block_time`, `voting_power` 포함
+1. FCD `xplasupply/total` 과 LCD `supply/by_denom?denom=axpla` 를 `$STATE_DIR/last_xpla_supply` 와 비교 (로컬 노드와 무관, 노드가 죽어 있어도 실행). 첫 관측·한쪽만 성공한 경우는 기준선만 저장. 이후 값이 바뀌면 `:warning:` 알림 (key=`xplad-supply`). Slack 시도 후 스냅샷 갱신. `ALERT_COOLDOWN` 없음
+2. `systemctl is-active "$XPLAD_SERVICE"` — 실패 시 즉시 알림 (key=`xplad-service`) 후 종료
+3. `${XPLAD_LOCAL_RPC}/status` — 미응답/파싱 실패 시 알림 (key=`xplad-rpc`) 후 종료
+4. `sync_info.catching_up == true` 또는 public RPC 와 높이 차이 > `XPLAD_HEIGHT_DIFF_THRESHOLD` → 알림 (key=`xplad-status`)
+5. public RPC 미응답 시 별도 알림 (key=`xplad-public-rpc`)
+6. 노드 이상 알림 본문에 `local_height`, `public_height`, `latest_block_time`, `voting_power` 포함
 
 > 참고: 파일/CLI 식별자는 체인 이름 `xpla` 를 쓰지만, 환경변수 prefix (`XPLAD_*`) 와 cooldown 키 (`xplad-*`) 는 xplad daemon 바이너리를 가리키므로 그대로 유지됩니다.
 

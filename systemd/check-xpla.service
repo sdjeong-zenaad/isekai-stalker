@@ -13,8 +13,8 @@ WorkingDirectory=/opt/isekai-stalker
 ExecStart=/opt/isekai-stalker/check_xpla.sh
 StandardOutput=journal
 StandardError=journal
-# curl 2회 + jq 파싱. CURL_TIMEOUT(=5s) × 2 + 여유. 30초면 충분.
-TimeoutStartSec=30s
+# curl (로컬/퍼블릭 RPC + FCD/LCD supply) + jq. CURL_TIMEOUT(=5s) × 4 + 여유.
+TimeoutStartSec=45s
 # 하드닝
 NoNewPrivileges=true
 ProtectSystem=strict
