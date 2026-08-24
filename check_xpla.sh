@@ -139,7 +139,7 @@ supply_write_snap() {
 
 # 변경이 있어 알림했으면 1, 아니면 0 (조회 실패만이면 0)
 check_xpla_supply() {
-    [ "${XPLAD_SUPPLY_WATCH:-1}" = "1" ] || return 0
+    [ "${XPLAD_SUPPLY_WATCH:-0}" = "1" ] || return 0
 
     fcd_url="${XPLAD_SUPPLY_FCD_URL:-https://dimension-fcd.xpla.dev/v1/bank/xplasupply/total}"
     lcd_url="${XPLAD_SUPPLY_LCD_URL:-https://dimension-lcd.xpla.dev/cosmos/bank/v1beta1/supply/by_denom?denom=axpla}"
@@ -161,7 +161,6 @@ check_xpla_supply() {
             ;;
         *)
             fcd_now="$fcd_raw"
-            log "supply FCD=${fcd_now}"
             ;;
     esac
 
@@ -174,9 +173,10 @@ check_xpla_supply() {
             ;;
         *)
             lcd_now="$lcd_amt"
-            log "supply LCD axpla=${lcd_now}"
             ;;
     esac
+
+    info "xpla supply FCD=${fcd_now:-N/A} LCD_axpla=${lcd_now:-N/A}"
 
     if [ -z "$fcd_now" ] && [ -z "$lcd_now" ]; then
         return 0

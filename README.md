@@ -91,7 +91,7 @@ sudo install -d -o "$(whoami)" -g "$(id -gn)" -m 755 /var/log/stalker
 | `XPLAD_PUBLIC_RPC`            | `https://dimension-rpc.xpla.dev`   | 비교용 public RPC. testnet 은 `https://cube-rpc.xpla.dev`                                                |
 | `XPLAD_HEIGHT_DIFF_THRESHOLD` | `20`                               | xplad 로컬-퍼블릭 블록 높이 허용 차이                                                                    |
 | `XPLAD_SERVICE`               | `xplad`                            | xplad systemd 서비스 이름. 빈 문자열이면 점검 생략                                                       |
-| `XPLAD_SUPPLY_WATCH`          | `1`                                | XPLA total supply 변경 감시 (`1` = 켜기). 로컬 노드와 무관                                               |
+| `XPLAD_SUPPLY_WATCH`          | `0`                                | XPLA total supply 변경 감시 (`1` = 켜기). 로컬 노드와 무관                                               |
 | `XPLAD_SUPPLY_FCD_URL`        | FCD `xplasupply/total`             | FCD total supply (XPLA 단위). 값이 바뀌면 경고                                                           |
 | `XPLAD_SUPPLY_LCD_URL`        | LCD `supply/by_denom?denom=axpla`  | LCD axpla supply. 값이 바뀌면 경고                                                                       |
 | `OSMO_LOCAL_RPC`              | `http://localhost:26657`           | 로컬 osmosis RPC                                                                                         |
