@@ -138,6 +138,31 @@ supply_write_snap() {
 }
 
 # 변경이 있어 알림했으면 1, 아니면 0 (조회 실패만이면 0)
+# 이전·현재 값을 원본 단위로 빼고 XPLA 단위로 표시한다.
+supply_delta() {
+    if [ -z "$1" ] || [ -z "$2" ]; then
+        printf '차액 N/A'
+    elif [ "$1" = "$2" ]; then
+        printf '차액 0 XPLA'
+    else
+        python3 - "$1" "$2" "$3" <<'PYTHON' || printf '차액 N/A'
+from decimal import Decimal, InvalidOperation, getcontext
+import sys
+
+previous, current, scale = sys.argv[1:]
+getcontext().prec = len(previous) + len(current) + 1
+try:
+    delta = (Decimal(current) - Decimal(previous)).scaleb(-int(scale))
+except InvalidOperation:
+    sys.exit(1)
+amount = format(delta, "f")
+if "." in amount:
+    amount = amount.rstrip("0").rstrip(".")
+print(f"차액 {amount} XPLA")
+PYTHON
+    fi
+}
+
 check_xpla_supply() {
     [ "${XPLAD_SUPPLY_WATCH:-0}" = "1" ] || return 0
 
@@ -176,17 +201,19 @@ check_xpla_supply() {
             ;;
     esac
 
-    info "xpla supply FCD=${fcd_now:-N/A} LCD_axpla=${lcd_now:-N/A}"
-
-    if [ -z "$fcd_now" ] && [ -z "$lcd_now" ]; then
-        return 0
-    fi
-
     prev_fcd=""
     prev_lcd=""
     if [ -r "$snap" ]; then
         prev_fcd=$(awk -F= '/^fcd=/{print substr($0,5); exit}' "$snap")
         prev_lcd=$(awk -F= '/^lcd=/{print substr($0,5); exit}' "$snap")
+    fi
+
+    fcd_delta=$(supply_delta "$prev_fcd" "$fcd_now" 0)
+    lcd_delta=$(supply_delta "$prev_lcd" "$lcd_now" 18)
+    info "xpla supply FCD=${fcd_now:-N/A} ($fcd_delta) LCD_axpla=${lcd_now:-N/A} ($lcd_delta)"
+
+    if [ -z "$fcd_now" ] && [ -z "$lcd_now" ]; then
+        return 0
     fi
 
     # 이번 조회 실패한 쪽은 이전 값을 유지해 다음 비교 기준이 비지 않게 한다
@@ -212,16 +239,16 @@ check_xpla_supply() {
         info "xpla supply FCD 기준선 보완: ${fcd_now}"
     elif [ -n "$fcd_now" ] && [ -n "$prev_fcd" ] && [ "$fcd_now" != "$prev_fcd" ]; then
         changed=1
-        info "xpla supply FCD 변경: ${prev_fcd} → ${fcd_now}"
-        body="${body}\n• FCD \`${fcd_url}\`\n  \`${prev_fcd}\` → \`${fcd_now}\`"
+        info "xpla supply FCD 변경: ${prev_fcd} → ${fcd_now} ($fcd_delta)"
+        body="${body}\n• FCD \`${fcd_url}\`\n  \`${prev_fcd}\` → \`${fcd_now}\` ($fcd_delta)"
     fi
     if [ -n "$lcd_now" ] && [ -z "$prev_lcd" ]; then
         fill=1
         info "xpla supply LCD 기준선 보완: ${lcd_now}"
     elif [ -n "$lcd_now" ] && [ -n "$prev_lcd" ] && [ "$lcd_now" != "$prev_lcd" ]; then
         changed=1
-        info "xpla supply LCD 변경: ${prev_lcd} → ${lcd_now}"
-        body="${body}\n• LCD \`${lcd_url}\`\n  \`${prev_lcd}\` → \`${lcd_now}\` axpla"
+        info "xpla supply LCD 변경: ${prev_lcd} → ${lcd_now} ($lcd_delta)"
+        body="${body}\n• LCD \`${lcd_url}\`\n  \`${prev_lcd}\` → \`${lcd_now}\` axpla ($lcd_delta)"
     fi
 
     if [ "$changed" -eq 0 ]; then
