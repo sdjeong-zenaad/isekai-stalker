@@ -25,8 +25,9 @@ LANG=C
 export LC_ALL LANG
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-ENV_FILE="$SCRIPT_DIR/config.env"
-IBC_ENV_FILE="${IBC_ENV_FILE:-$SCRIPT_DIR/ibc.env}"
+. "$SCRIPT_DIR/config-path.sh" || exit 1
+ENV_FILE=$(config_path config.env)
+IBC_ENV_FILE="${IBC_ENV_FILE:-$(config_path ibc.env)}"
 
 if [ ! -r "$ENV_FILE" ]; then
     printf '[ERROR] env 파일을 찾을 수 없습니다: %s\n' "$ENV_FILE" >&2

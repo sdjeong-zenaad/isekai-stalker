@@ -6,6 +6,22 @@ Cosmos SDK 기반 풀노드/검증자 노드와 그 노드가 올라가 있는
 
 ---
 
+## 외부 설정 디렉터리
+
+서비스와 직접 실행한 점검 스크립트는 파일별로 `/etc/isekai-stalker/config.env`,
+`/etc/isekai-stalker/ibc.env`를 먼저 찾고, 없으면 스크립트와 같은 디렉터리를 확인한다.
+`ibc.env`는 Hermes 점검에서만 필요하다. 서비스 실행 계정이 파일을 읽을 수 있어야 한다.
+
+다른 디렉터리를 지정해서 실행할 때는 다음처럼 절대 경로를 전달한다.
+
+```sh
+ISEKAI_CONFIG_DIR=/srv/node-config ./check_xpla.sh --verbose
+```
+
+이 변수를 지정하면 해당 디렉터리에서만 찾는다. systemd에서는 서비스의
+`[Service]` 드롭인에 `Environment=ISEKAI_CONFIG_DIR=/srv/node-config`를 설정할 수 있다.
+Hermes의 기존 `IBC_ENV_FILE` 지정은 디렉터리 설정보다 우선한다.
+
 ## 1. 구성 파일
 
 | 파일                  | 역할                                                                                                                                     |

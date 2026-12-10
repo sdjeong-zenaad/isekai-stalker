@@ -201,7 +201,7 @@ fi
 
 for f in check_gcp.sh check_xpla.sh check_osmo.sh check_hermes.sh \
          check_collector.sh check_api.sh check_ubuntu.sh check_dao2vote.sh \
-         config.env.sample; do
+         config-path.sh config.env.sample; do
     [ -r "$SRC_DIR/$f" ] || { echo "[ERROR] $SRC_DIR/$f 없음" >&2; exit 1; }
 done
 if has_node_type hermes \
@@ -223,6 +223,7 @@ done
 
 echo "[1/5] 설치 경로 준비: $INSTALL_DIR"
 install -d -m 755 "$INSTALL_DIR"
+install -m 644 "$SRC_DIR/config-path.sh" "$INSTALL_DIR/config-path.sh"
 install -m 755 "$SRC_DIR/check_gcp.sh"       "$INSTALL_DIR/check_gcp.sh"
 install -m 755 "$SRC_DIR/check_xpla.sh"      "$INSTALL_DIR/check_xpla.sh"
 install -m 755 "$SRC_DIR/check_osmo.sh"      "$INSTALL_DIR/check_osmo.sh"
@@ -245,6 +246,10 @@ install_env_file() {
     local name="$1"   # 예: config.env / ibc.env
     local sample="$SRC_DIR/${name}.sample"
     local src dst diff_ref
+    if [ -e "/etc/isekai-stalker/$name" ] || [ -L "/etc/isekai-stalker/$name" ]; then
+        echo "       $name 외부 설정 사용: /etc/isekai-stalker/$name"
+        return
+    fi
     if [ -r "$SRC_DIR/$name" ]; then
         src="$SRC_DIR/$name"
     elif [ -r "$sample" ]; then

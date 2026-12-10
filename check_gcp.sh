@@ -24,7 +24,8 @@ LANG=C
 export LC_ALL LANG
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-ENV_FILE="$SCRIPT_DIR/config.env"
+. "$SCRIPT_DIR/config-path.sh" || exit 1
+ENV_FILE=$(config_path config.env)
 
 # config.env source 가 덮어쓰기 전에 호출 측 환경변수를 보존한다.
 # (예: STATE_DIR=/tmp/x SLACK_WEBHOOK_URL= GCP_BOOT_NOTIFY=0 ./check_gcp.sh --boot)
