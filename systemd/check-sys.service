@@ -1,5 +1,5 @@
 [Unit]
-Description=GCP 인스턴스 리소스 점검 (CPU/RAM/Swap/Disk)
+Description=머신 리소스 점검 (CPU/RAM/Swap/Disk)
 After=network-online.target
 Wants=network-online.target
 
@@ -8,9 +8,9 @@ Type=oneshot
 User=zenaad
 Group=zenaad
 WorkingDirectory=/opt/isekai-stalker
-ExecStart=/opt/isekai-stalker/check_gcp.sh
+ExecStart=/opt/isekai-stalker/check_sys.sh
 # stdout/stderr 는 journald 로 자동 수집된다.
-# 조회: journalctl -u check-gcp.service
+# 조회: journalctl -u check-sys.service
 StandardOutput=journal
 StandardError=journal
 # CPU 측정용 sleep 1s + 네트워크 호출 여유. 30초면 충분.

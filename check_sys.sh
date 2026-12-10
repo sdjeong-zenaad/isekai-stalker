@@ -1,17 +1,17 @@
 #!/usr/bin/env sh
 # =============================================================================
-# check_gcp.sh
-# GCP 인스턴스의 CPU / RAM / Swap / Disk 사용량을 점검하여
+# check_sys.sh
+# 머신의 CPU / RAM / Swap / Disk 사용량을 점검하여
 # config.env 에 정의된 임계값을 초과할 경우 Slack 으로 알림을 전송한다.
-# GCP_WATCH_DIRS 가 있으면 해당 디렉터리의 직계 파일/디렉터리 이름 목록이
+# SYS_WATCH_DIRS 가 있으면 해당 디렉터리의 직계 파일/디렉터리 이름 목록이
 # 이전 점검과 달라졌을 때도 경고한다 (내용은 비교하지 않음).
 # `--boot` 는 재부팅 후 ssh.service + 네트워크 준비 시점에 SSH 접속 가능 정보를 보낸다.
 #
 # 사용법:
-#   ./check_gcp.sh                # 임계값 초과 / 감시 디렉터리 목록 변경 시에만 알림
-#   ./check_gcp.sh --verbose      # 항상 현재 사용량을 stdout 에 출력
-#   ./check_gcp.sh --boot         # 재부팅 후 SSH 가능 정보 알림 (boot_id 당 1회)
-#   ./check_gcp.sh --boot --verbose
+#   ./check_sys.sh                # 임계값 초과 / 감시 디렉터리 목록 변경 시에만 알림
+#   ./check_sys.sh --verbose      # 항상 현재 사용량을 stdout 에 출력
+#   ./check_sys.sh --boot         # 재부팅 후 SSH 가능 정보 알림 (boot_id 당 1회)
+#   ./check_sys.sh --boot --verbose
 # =============================================================================
 
 unset LD_PRELOAD
@@ -28,17 +28,20 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ENV_FILE=$(config_path config.env)
 
 # config.env source 가 덮어쓰기 전에 호출 측 환경변수를 보존한다.
-# (예: STATE_DIR=/tmp/x SLACK_WEBHOOK_URL= GCP_BOOT_NOTIFY=0 ./check_gcp.sh --boot)
-_pre_gcp_boot_set=0
-[ "${GCP_BOOT_NOTIFY+set}" = set ] && { _pre_gcp_boot="$GCP_BOOT_NOTIFY"; _pre_gcp_boot_set=1; }
+# (예: STATE_DIR=/tmp/x SLACK_WEBHOOK_URL= SYS_BOOT_NOTIFY=0 ./check_sys.sh --boot)
+[ "${SYS_WATCH_DIRS+set}" = set ] || [ "${GCP_WATCH_DIRS+set}" != set ] || SYS_WATCH_DIRS="$GCP_WATCH_DIRS"
+[ "${SYS_WATCH_DIFF_MAX+set}" = set ] || [ "${GCP_WATCH_DIFF_MAX+set}" != set ] || SYS_WATCH_DIFF_MAX="$GCP_WATCH_DIFF_MAX"
+[ "${SYS_BOOT_NOTIFY+set}" = set ] || [ "${GCP_BOOT_NOTIFY+set}" != set ] || SYS_BOOT_NOTIFY="$GCP_BOOT_NOTIFY"
+_pre_sys_boot_set=0
+[ "${SYS_BOOT_NOTIFY+set}" = set ] && { _pre_sys_boot="$SYS_BOOT_NOTIFY"; _pre_sys_boot_set=1; }
 _pre_state_set=0
 [ "${STATE_DIR+set}" = set ] && { _pre_state="$STATE_DIR"; _pre_state_set=1; }
 _pre_slack_set=0
 [ "${SLACK_WEBHOOK_URL+set}" = set ] && { _pre_slack="$SLACK_WEBHOOK_URL"; _pre_slack_set=1; }
 _pre_watch_set=0
-[ "${GCP_WATCH_DIRS+set}" = set ] && { _pre_watch="$GCP_WATCH_DIRS"; _pre_watch_set=1; }
+[ "${SYS_WATCH_DIRS+set}" = set ] && { _pre_watch="$SYS_WATCH_DIRS"; _pre_watch_set=1; }
 _pre_watch_max_set=0
-[ "${GCP_WATCH_DIFF_MAX+set}" = set ] && { _pre_watch_max="$GCP_WATCH_DIFF_MAX"; _pre_watch_max_set=1; }
+[ "${SYS_WATCH_DIFF_MAX+set}" = set ] && { _pre_watch_max="$SYS_WATCH_DIFF_MAX"; _pre_watch_max_set=1; }
 
 if [ ! -r "$ENV_FILE" ]; then
     printf '[ERROR] env 파일을 찾을 수 없습니다: %s\n' "$ENV_FILE" >&2
@@ -48,11 +51,11 @@ fi
 . "$ENV_FILE"
 printf '설정 로드: config.env=%s\n' "$ENV_FILE"
 
-[ "$_pre_gcp_boot_set" -eq 1 ] && GCP_BOOT_NOTIFY="$_pre_gcp_boot"
+[ "$_pre_sys_boot_set" -eq 1 ] && SYS_BOOT_NOTIFY="$_pre_sys_boot"
 [ "$_pre_state_set" -eq 1 ] && STATE_DIR="$_pre_state"
 [ "$_pre_slack_set" -eq 1 ] && SLACK_WEBHOOK_URL="$_pre_slack"
-[ "$_pre_watch_set" -eq 1 ] && GCP_WATCH_DIRS="$_pre_watch"
-[ "$_pre_watch_max_set" -eq 1 ] && GCP_WATCH_DIFF_MAX="$_pre_watch_max"
+[ "$_pre_watch_set" -eq 1 ] && SYS_WATCH_DIRS="$_pre_watch"
+[ "$_pre_watch_max_set" -eq 1 ] && SYS_WATCH_DIFF_MAX="$_pre_watch_max"
 
 VERBOSE=0
 BOOT_NOTIFY=0
@@ -67,10 +70,10 @@ for arg in "$@"; do
     esac
 done
 
-GCP_BOOT_NOTIFY="${GCP_BOOT_NOTIFY:-1}"
-GCP_WATCH_DIRS="${GCP_WATCH_DIRS:-}"
+SYS_BOOT_NOTIFY="${SYS_BOOT_NOTIFY-${GCP_BOOT_NOTIFY:-1}}"
+SYS_WATCH_DIRS="${SYS_WATCH_DIRS-${GCP_WATCH_DIRS:-}}"
 # Slack 본문에 나열할 파일명 최대 개수 (추가/삭제 각각)
-GCP_WATCH_DIFF_MAX="${GCP_WATCH_DIFF_MAX:-40}"
+SYS_WATCH_DIFF_MAX="${SYS_WATCH_DIFF_MAX-${GCP_WATCH_DIFF_MAX:-40}}"
 
 log() {
     [ "$VERBOSE" -eq 1 ] && printf '%s %s\n' "$(date '+%F %T')" "$*"
@@ -146,8 +149,8 @@ notify() {
 #   전송 실패 시 systemd Restart=on-failure 가 같은 부팅에서 재시도할 수 있게 한다.
 # -----------------------------------------------------------------------------
 notify_boot() {
-    if [ "$GCP_BOOT_NOTIFY" != "1" ]; then
-        info "OK (GCP_BOOT_NOTIFY=$GCP_BOOT_NOTIFY — boot notify disabled)"
+    if [ "$SYS_BOOT_NOTIFY" != "1" ]; then
+        info "OK (SYS_BOOT_NOTIFY=$SYS_BOOT_NOTIFY — boot notify disabled)"
         return 0
     fi
 
@@ -175,8 +178,8 @@ notify_boot() {
     kernel=$(uname -r 2>/dev/null || echo "N/A")
     log "boot_id=$boot_id prev=${prev:-none} uptime=${up_sec}s kernel=$kernel"
 
-    info "GCP 인스턴스 부팅 완료 — SSH 접속 가능 (uptime=${up_sec}s, kernel=$kernel)"
-    body=":white_check_mark: *[${INSTANCE_NAME}] GCP 인스턴스 부팅 완료 — SSH 접속 가능*"
+    info "머신 부팅 완료 — SSH 접속 가능 (uptime=${up_sec}s, kernel=$kernel)"
+    body=":white_check_mark: *[${INSTANCE_NAME}] 머신 부팅 완료 — SSH 접속 가능*"
     body="${body}\n• hostname: \`${INSTANCE_NAME}\`"
     body="${body}\n• boot time: \`${boot_time}\`"
     body="${body}\n• uptime: ${up_sec}s"
@@ -187,7 +190,7 @@ notify_boot() {
             info "[ERROR] last_boot_id 기록 실패: $stamp"
             return 1
         fi
-        info "alert sent (key=gcp-booted)"
+        info "alert sent (key=sys-booted)"
         return 0
     fi
     info "boot notify failed (slack) — will retry"
@@ -251,7 +254,7 @@ gt() { awk -v a="$1" -v b="$2" 'BEGIN{exit !(a+0 > b+0)}'; }
 
 # -----------------------------------------------------------------------------
 # 디렉터리 직계 항목 이름 감시
-#   GCP_WATCH_DIRS 공백 구분. 재귀하지 않음 (하위는 경로를 따로 넣는다).
+#   SYS_WATCH_DIRS 공백 구분. 재귀하지 않음 (하위는 경로를 따로 넣는다).
 #   첫 관측은 기준선만 저장 (알림 없음). 이후 이름 목록이 달라지면 경고.
 #   ALERT_COOLDOWN 을 쓰지 않는다. Slack 성공 후에만 스냅샷을 갱신해
 #   전송 실패 시 다음 타이머가 같은 변경을 재시도한다.
@@ -312,7 +315,7 @@ dirwatch_write_snap() {
 # 변경이 있으면 1 (알림 성공/실패 무관, 호출 측에서 비정상 종료로 취급).
 # 변경 없거나 미설정이면 0.
 check_watch_dirs() {
-    [ -n "$GCP_WATCH_DIRS" ] || return 0
+    [ -n "$SYS_WATCH_DIRS" ] || return 0
 
     state_dir="${STATE_DIR:-/var/lib/isekai-stalker}"
     if ! mkdir -p "$state_dir" 2>/dev/null || [ ! -w "$state_dir" ]; then
@@ -331,7 +334,7 @@ check_watch_dirs() {
     persist=""
     idx=0
 
-    for d in $GCP_WATCH_DIRS; do
+    for d in $SYS_WATCH_DIRS; do
         # 루트만 예외, 그 외 trailing slash 제거
         [ "$d" != "/" ] && d="${d%/}"
         idx=$((idx + 1))
@@ -394,11 +397,11 @@ check_watch_dirs() {
         body="${body}  (+${added_n} / -${removed_n})"
 
         if [ "$added_n" -gt 0 ]; then
-            names_ex=$(printf '%s\n' "$added" | dirwatch_excerpt "$GCP_WATCH_DIFF_MAX")
+            names_ex=$(printf '%s\n' "$added" | dirwatch_excerpt "$SYS_WATCH_DIFF_MAX")
             body="${body}\n  추가:${names_ex}"
         fi
         if [ "$removed_n" -gt 0 ]; then
-            names_ex=$(printf '%s\n' "$removed" | dirwatch_excerpt "$GCP_WATCH_DIFF_MAX")
+            names_ex=$(printf '%s\n' "$removed" | dirwatch_excerpt "$SYS_WATCH_DIFF_MAX")
             body="${body}\n  삭제:${names_ex}"
         fi
     done
@@ -414,7 +417,7 @@ check_watch_dirs() {
     send_ok=0
     if send_slack "$msg"; then
         send_ok=1
-        info "alert sent (key=gcp-dirwatch)"
+        info "alert sent (key=sys-dirwatch)"
         for i in $persist; do
             snap=$(cat "$work/$i.snap")
             d=$(cat "$work/$i.dir")
@@ -476,10 +479,10 @@ done
 rc=0
 
 if [ -n "$alerts" ]; then
-    header=":rotating_light: *[${INSTANCE_NAME}] GCP 리소스 임계치 초과*"
+    header=":rotating_light: *[${INSTANCE_NAME}] 머신 리소스 임계치 초과*"
     body=$(printf '%s\n현재 사용량: CPU=%s%%  RAM=%s%%  Swap=%s%%\n\n%s' \
         "$header" "$cpu" "$ram" "$swap" "$alerts")
-    notify "gcp" "$body"
+    notify "sys" "$body"
     rc=1
 fi
 

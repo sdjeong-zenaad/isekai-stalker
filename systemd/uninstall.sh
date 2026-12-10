@@ -26,7 +26,7 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 UNIT_DIR="/etc/systemd/system"
-UNITS="check-gcp.timer check-gcp.service check-gcp-boot.service \
+UNITS="check-gcp.timer check-gcp.service check-gcp-boot.service check-sys.timer check-sys.service check-sys-boot.service \
        check-xpla.timer check-xpla.service \
        check-osmo.timer check-osmo.service \
        check-hermes.timer check-hermes.service \

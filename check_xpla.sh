@@ -64,7 +64,7 @@ XPLAD_PUBLIC_RPC="${XPLAD_PUBLIC_RPC:-${PUBLIC_RPC:-https://dimension-rpc.xpla.d
 XPLAD_HEIGHT_DIFF_THRESHOLD="${XPLAD_HEIGHT_DIFF_THRESHOLD:-${HEIGHT_DIFF_THRESHOLD:-20}}"
 
 # -----------------------------------------------------------------------------
-# Slack 전송 헬퍼 (check_gcp.sh 와 동일 포맷)
+# Slack 전송 헬퍼 (check_sys.sh 와 동일 포맷)
 # -----------------------------------------------------------------------------
 send_slack() {
     text="$1"

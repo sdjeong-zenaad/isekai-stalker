@@ -1,5 +1,5 @@
 [Unit]
-Description=GCP 점검 주기 트리거
+Description=머신 점검 주기 트리거
 
 [Timer]
 # 부팅 3분 후 첫 실행, 이후 3분마다
@@ -9,7 +9,7 @@ OnUnitActiveSec=3min
 AccuracySec=60s
 # 시스템이 꺼져 있어 놓쳐도 문제 없음
 Persistent=false
-Unit=check-gcp.service
+Unit=check-sys.service
 
 [Install]
 WantedBy=timers.target

@@ -1,10 +1,15 @@
 # 노드 점검 스크립트
 
 Cosmos SDK 기반 풀노드/검증자 노드와 그 노드가 올라가 있는
-**GCP 인스턴스**의 상태를 주기적으로 점검하고, 이상 발생 시 **Slack** 으로
+**머신**의 상태를 주기적으로 점검하고, 이상 발생 시 **Slack** 으로
 알림을 보내는 POSIX `sh` 스크립트 모음.
 
 ---
+
+기존 설치는 현재 사용하는 노드 옵션 전체를 지정해 설치기를 다시 실행하면
+`check-gcp.timer`에서 `check-sys.timer`로 전환된다. 머신 점검만 설치할 때는
+`sys`를 사용한다. 기존 `config.env`의 `GCP_BOOT_NOTIFY`, `GCP_WATCH_DIRS`,
+`GCP_WATCH_DIFF_MAX`도 인식하며 같은 파일에 두 이름이 있으면 `SYS_*` 값을 사용한다.
 
 ## 외부 설정 디렉터리
 
@@ -30,7 +35,7 @@ Hermes의 기존 `IBC_ENV_FILE` 지정은 디렉터리 설정보다 우선한다
 | `config.env`          | 공통 설정(Slack Webhook, 임계값, RPC 엔드포인트, cooldown 등). **gitignored**. 모든 점검 스크립트가 `source` 하여 사용                    |
 | `ibc.env.sample`      | hermes 전용 설정 템플릿. git 에 올리는 파일. 복사해 `ibc.env` 로 사용                                                                     |
 | `ibc.env`             | hermes 전용 설정(채널 목록, hermes 바이너리/config 경로, pending 임계 등). **gitignored**. `check_hermes.sh` 가 추가로 `source` 한다       |
-| `check_gcp.sh`        | GCP 인스턴스 리소스 점검 (CPU / RAM / Swap / Disk) + 지정 디렉터리 직계 파일명 목록 변경 감시                                           |
+| `check_sys.sh`        | 머신 리소스 점검 (CPU / RAM / Swap / Disk) + 지정 디렉터리 직계 파일명 목록 변경 감시                                           |
 | `check_xpla.sh`       | XPLA 체인 노드 (xplad daemon) 상태 점검 (systemd / RPC / catching\_up / 블록 높이 비교) + FCD/LCD total supply 변경 감시                 |
 | `check_osmo.sh`       | osmosis 노드 상태 점검 (systemd / RPC / catching\_up / 블록 높이 비교)                                                                   |
 | `check_hermes.sh`     | hermes IBC relayer pending packet 점검 (systemd / xpla 측 `query packet pending`)                                                        |
@@ -43,7 +48,7 @@ Hermes의 기존 `IBC_ENV_FILE` 지정은 디렉터리 설정보다 우선한다
 
 ## 2. 사전 요구사항
 
-- **OS**: Linux (GCP Ubuntu/Debian 등). `/proc/stat`, `free`, `df`, `systemctl` 사용
+- **OS**: Linux (Ubuntu/Debian 등). `/proc/stat`, `free`, `df`, `systemctl` 사용
 - **의존 명령**: `curl`, `jq`, `awk`, `sed` (대부분 기본 설치)
 
 ```bash
@@ -66,7 +71,7 @@ sudo apt-get update && sudo apt-get install -y curl jq
 ```bash
 # 1) 스크립트 디렉터리에 파일 배치
 ls
-# check_gcp.sh  ...  config.env.sample  ibc.env.sample  README.md
+# check_sys.sh  ...  config.env.sample  ibc.env.sample  README.md
 
 # 2) 실운영 설정은 gitignored. 템플릿을 복사한 뒤 필수값을 채운다
 cp config.env.sample config.env
@@ -75,7 +80,7 @@ cp ibc.env.sample ibc.env   # hermes 인스턴스만
 # hermes 면 ibc.env 의 HERMES_CHANNELS 를 채운다
 
 # 3) 실행 권한 / 비밀 보호
-chmod +x check_gcp.sh check_xpla.sh check_osmo.sh check_hermes.sh
+chmod +x check_sys.sh check_xpla.sh check_osmo.sh check_hermes.sh
 chmod go-rw config.env ibc.env
 
 # 4) cooldown 상태 디렉터리 사전 생성 (선택)
@@ -100,9 +105,9 @@ sudo install -d -o "$(whoami)" -g "$(id -gn)" -m 755 /var/log/stalker
 | `SWAP_THRESHOLD`              | `20`                               | Swap 사용률(%) 임계                                                                                      |
 | `DISK_THRESHOLD`              | `85`                               | Disk 사용률(%) 임계                                                                                      |
 | `DISK_MOUNTPOINTS`            | `""` (`/` 만)                      | 점검할 마운트 포인트(공백 구분). 비우면 `/` 만                                                           |
-| `GCP_BOOT_NOTIFY`             | `1`                                | 재부팅 후 SSH 가능 정보 알림 (`1` = 켜기). `check-gcp-boot.service` 가 `check_gcp.sh --boot` 호출         |
-| `GCP_WATCH_DIRS`              | `""` (생략)                        | 직계 파일·디렉터리 이름 감시 경로(공백 구분). 비우면 점검 안 함. 재귀하지 않음                            |
-| `GCP_WATCH_DIFF_MAX`          | `40`                               | Slack 본문에 나열할 추가/삭제 파일명 최대 개수 (각각). 초과분은 `외 N개`                                 |
+| `SYS_BOOT_NOTIFY`             | `1`                                | 재부팅 후 SSH 가능 정보 알림 (`1` = 켜기). `check-sys-boot.service` 가 `check_sys.sh --boot` 호출         |
+| `SYS_WATCH_DIRS`              | `""` (생략)                        | 직계 파일·디렉터리 이름 감시 경로(공백 구분). 비우면 점검 안 함. 재귀하지 않음                            |
+| `SYS_WATCH_DIFF_MAX`          | `40`                               | Slack 본문에 나열할 추가/삭제 파일명 최대 개수 (각각). 초과분은 `외 N개`                                 |
 | `XPLAD_LOCAL_RPC`             | `http://localhost:26657`           | 로컬 xplad RPC                                                                                           |
 | `XPLAD_PUBLIC_RPC`            | `https://dimension-rpc.xpla.dev`   | 비교용 public RPC. testnet 은 `https://cube-rpc.xpla.dev`                                                |
 | `XPLAD_HEIGHT_DIFF_THRESHOLD` | `20`                               | xplad 로컬-퍼블릭 블록 높이 허용 차이                                                                    |
@@ -169,8 +174,8 @@ ibc relayer 관련 설정은 `config.env` 가 아니라 별도의 `ibc.env` 에 
 
 ```bash
 # 정상 종료 시 "OK" 한 줄만 출력, 임계 초과 시 알림 + "alert sent / suppressed"
-./check_gcp.sh
-./check_gcp.sh --boot
+./check_sys.sh
+./check_sys.sh --boot
 ./check_xpla.sh
 ./check_osmo.sh
 ./check_hermes.sh
@@ -180,8 +185,8 @@ ibc relayer 관련 설정은 `config.env` 가 아니라 별도의 `ibc.env` 에 
 ./check_dao2vote.sh
 
 # 상세 메트릭까지 출력 (cron 디버깅용)
-./check_gcp.sh       --verbose
-./check_gcp.sh --boot --verbose
+./check_sys.sh       --verbose
+./check_sys.sh --boot --verbose
 ./check_xpla.sh      --verbose
 ./check_osmo.sh      --verbose
 ./check_hermes.sh    --verbose
@@ -201,7 +206,7 @@ DAO2VOTE_ALERT_COOLDOWN=0 ./check_dao2vote.sh
 
 # 부팅 알림 1회 재발송 (boot_id 리셋)
 rm -f /var/lib/isekai-stalker/last_boot_id
-./check_gcp.sh --boot --verbose
+./check_sys.sh --boot --verbose
 ```
 
 **출력 예 (verbose 없음)**
@@ -228,8 +233,8 @@ rm -f /var/lib/isekai-stalker/last_boot_id
 
 | 스크립트             | 주기    | 근거                                                                                                              |
 | -------------------- | ------- | ----------------------------------------------------------------------------------------------------------------- |
-| `check_gcp.sh`       | **5분** | 리소스 임계 초과는 보통 지속 이벤트. 1분은 일시 스파이크로 false-positive 증가                                    |
-| `check_gcp.sh --boot` | **부팅 1회** | `check-gcp-boot.service`: `ssh.service` + `network-online` 이후. SSH 접속 가능 시점 알림                    |
+| `check_sys.sh`       | **5분** | 리소스 임계 초과는 보통 지속 이벤트. 1분은 일시 스파이크로 false-positive 증가                                    |
+| `check_sys.sh --boot` | **부팅 1회** | `check-sys-boot.service`: `ssh.service` + `network-online` 이후. SSH 접속 가능 시점 알림                    |
 | `check_xpla.sh`      | **1분** | XPLA 블록 ~5초/블록 + total supply 변경을 빨리 보기 위해 1분. public RPC/FCD/LCD 부담은 분당 수 회 수준          |
 | `check_osmo.sh`      | **2분** | osmosis 블록 ~6초/블록. 동일한 이유로 2분 권장                                                                    |
 | `check_hermes.sh`    | **5분** | IBC pending 은 1~2 블록 즉시 처리되는 게 정상. 5분 후에도 남아있으면 stuck 가능성 → 점검 부담도 낮음              |
@@ -246,9 +251,9 @@ rm -f /var/lib/isekai-stalker/last_boot_id
 
 ```
 systemd/
-├── check-gcp.service
-├── check-gcp.timer
-├── check-gcp-boot.service   ← 부팅 1회 (SSH 가능 Slack). timer 없음, WantedBy=multi-user.target
+├── check-sys.service
+├── check-sys.timer
+├── check-sys-boot.service   ← 부팅 1회 (SSH 가능 Slack). timer 없음, WantedBy=multi-user.target
 ├── check-xpla.service
 ├── check-xpla.timer
 ├── check-osmo.service
@@ -270,7 +275,7 @@ systemd/
 
 #### A) 빠른 설치 (권장)
 
-`install.sh` 는 **한 개 이상의 노드 종류** 를 인자로 받습니다 (`xpla`, `osmo`, `hermes`, `collector`, `api`, `ubuntu`, `dao2vote`, `gcp` 중 1개 이상, 중복은 자동 제거). `check-gcp.timer` 와 `check-gcp-boot.service` 는 어떤 경우에도 자동 활성화되고, 명시한 각 노드의 점검 timer 가 enable, 명시하지 않은 노드의 timer 는 (이전에 켜져있었다면) 자동 disable 됩니다. `gcp` 단독으로 주면 `check-gcp.timer` + `check-gcp-boot.service` 만 활성화됩니다.
+`install.sh` 는 **한 개 이상의 노드 종류** 를 인자로 받습니다 (`xpla`, `osmo`, `hermes`, `collector`, `api`, `ubuntu`, `dao2vote`, `sys` 중 1개 이상, 중복은 자동 제거). `check-sys.timer` 와 `check-sys-boot.service` 는 어떤 경우에도 자동 활성화되고, 명시한 각 노드의 점검 timer 가 enable, 명시하지 않은 노드의 timer 는 (이전에 켜져있었다면) 자동 disable 됩니다. `sys` 단독으로 주면 `check-sys.timer` + `check-sys-boot.service` 만 활성화됩니다.
 
 > **한 머신에서 다중 노드 점검** (예: 같은 호스트에 `xpla` 풀노드 + pm2 `collector` 가 함께 있는 케이스) 은 인자에 노드 타입을 나열하기만 하면 됩니다. 마지막에 실행한 명령이 "이 머신이 가져야 할 상태" 가 되어 reconcile 되므로, 노드를 추가/제거하려면 원하는 최종 상태를 다시 한 번 호출하세요.
 
@@ -290,8 +295,8 @@ sudo ./systemd/install.sh collector
 # 단일: pm2 cluster api 인스턴스
 sudo ./systemd/install.sh api
 
-# 단일: GCP 리소스만 점검 (노드 점검 timer 는 모두 비활성화)
-sudo ./systemd/install.sh gcp
+# 단일: 머신 리소스만 점검 (노드 점검 timer 는 모두 비활성화)
+sudo ./systemd/install.sh sys
 
 # 다중: xpla 풀노드 + collector 가 같은 머신에 있는 경우
 sudo ./systemd/install.sh xpla collector
@@ -315,7 +320,7 @@ sudo SVC_USER=other-user SVC_GROUP=other-group ./systemd/install.sh xpla
 > - 나중에 `sudo ./install.sh xpla collector` → `collector` 추가 활성
 > - 다시 `sudo ./install.sh xpla` → `collector` 자동 disable, `xpla` 만 남음
 
-설치 스크립트는 ① 스크립트를 `/opt/isekai-stalker` 에 배치하고, `config.env` 는 소스에 있으면 그것을·없으면 `config.env.sample` 에서 생성 (`hermes` 가 포함되어 있으면 `ibc.env` 도 동일 규칙으로 배치) ② `/var/lib/isekai-stalker`, `/var/log/stalker` 디렉터리 생성 ③ systemd unit 을 모두 `/etc/systemd/system` 에 복사 ④ `show-checker.sh.skel` 템플릿의 `__NODE_UNIT_FLAGS__` 자리를 활성 노드 점검 service 의 `-u` 플래그 목록으로 치환해 **`SVC_USER` 의 홈(`~zenaad/show-checker.sh`)** 에 `SVC_USER:SVC_GROUP` 소유 / `755` 로 배치 ⑤ `check-gcp.timer` + `check-gcp-boot.service` + 명시된 각 `check-<NODE_TYPE>.timer` 를 `enable --now`, 명시되지 않은 노드 timer 는 `disable --now` 로 reconcile. `collector` / `api` 포함 시 [init] 단계에서 SVC_USER 의 pm2 실제 위치를 자동 탐지하여 해당 service 의 `Environment="PATH=..."` 끝에 append.
+설치 스크립트는 ① 스크립트를 `/opt/isekai-stalker` 에 배치하고, `config.env` 는 소스에 있으면 그것을·없으면 `config.env.sample` 에서 생성 (`hermes` 가 포함되어 있으면 `ibc.env` 도 동일 규칙으로 배치) ② `/var/lib/isekai-stalker`, `/var/log/stalker` 디렉터리 생성 ③ systemd unit 을 모두 `/etc/systemd/system` 에 복사 ④ `show-checker.sh.skel` 템플릿의 `__NODE_UNIT_FLAGS__` 자리를 활성 노드 점검 service 의 `-u` 플래그 목록으로 치환해 **`SVC_USER` 의 홈(`~zenaad/show-checker.sh`)** 에 `SVC_USER:SVC_GROUP` 소유 / `755` 로 배치 ⑤ `check-sys.timer` + `check-sys-boot.service` + 명시된 각 `check-<NODE_TYPE>.timer` 를 `enable --now`, 명시되지 않은 노드 timer 는 `disable --now` 로 reconcile. `collector` / `api` 포함 시 [init] 단계에서 SVC_USER 의 pm2 실제 위치를 자동 탐지하여 해당 service 의 `Environment="PATH=..."` 끝에 append.
 대상 머신의 `/opt/isekai-stalker/config.env` / `ibc.env` 가 이미 존재하면 덮어쓰지 않고 보존합니다 (`.env.sample` 과 차이가 있으면 안내). sample 만으로 처음 생성한 경우 Webhook 등 `[required]` 값을 직접 채워야 합니다. 배치된 `~/show-checker.sh` 는 매번 새로 덮어씁니다 (`.skel` 템플릿에서 재생성). 옛 위치(`/opt/isekai-stalker/show-checker.sh`)에 잔재가 있으면 자동 제거합니다. 또한 rename(`xplad` → `xpla`) 이전 버전이 남긴 `check-xplad.{service,timer}` / `/opt/isekai-stalker/check_xplad.sh` 가 발견되면 disable + 제거합니다.
 
 설치 후 journal 실시간 추적 (운영 계정으로 ssh 접속 후):
@@ -333,7 +338,7 @@ sudo ./systemd/uninstall.sh
 
 ```bash
 sudo install -d -m 755 /opt/isekai-stalker
-sudo install -m 755 check_gcp.sh check_xpla.sh check_osmo.sh check_hermes.sh /opt/isekai-stalker/
+sudo install -m 755 check_sys.sh check_xpla.sh check_osmo.sh check_hermes.sh /opt/isekai-stalker/
 # 실운영 env 가 있으면 그것을, 없으면 sample 을 복사
 sudo install -m 600 -o zenaad -g zenaad config.env /opt/isekai-stalker/ \
   || sudo install -m 600 -o zenaad -g zenaad config.env.sample /opt/isekai-stalker/config.env
@@ -344,8 +349,8 @@ sudo install -d -o zenaad -g zenaad -m 755 /var/lib/isekai-stalker
 sudo install -d -o zenaad -g zenaad -m 755 /var/log/stalker
 sudo install -m 644 systemd/check-*.{service,timer} /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable  --now check-gcp.timer
-sudo systemctl enable  --now check-gcp-boot.service
+sudo systemctl enable  --now check-sys.timer
+sudo systemctl enable  --now check-sys-boot.service
 # xpla 인스턴스라면
 sudo systemctl enable  --now check-xpla.timer
 sudo systemctl disable --now check-osmo.timer   2>/dev/null || true
@@ -358,7 +363,7 @@ sudo systemctl disable --now check-hermes.timer 2>/dev/null || true
 # sudo systemctl enable  --now check-hermes.timer
 # sudo systemctl disable --now check-xpla.timer  2>/dev/null || true
 # sudo systemctl disable --now check-osmo.timer 2>/dev/null || true
-# gcp 전용 인스턴스라면 (노드 점검 모두 비활성화)
+# sys 전용 인스턴스라면 (노드 점검 모두 비활성화)
 # sudo systemctl disable --now check-xpla.timer   2>/dev/null || true
 # sudo systemctl disable --now check-osmo.timer   2>/dev/null || true
 # sudo systemctl disable --now check-hermes.timer 2>/dev/null || true
@@ -378,13 +383,13 @@ sudo systemctl start check-xpla.service
 # 상태 / 로그
 systemctl status  check-xpla.service
 journalctl -u     check-xpla.service -f
-journalctl -u     check-gcp.service  --since today
+journalctl -u     check-sys.service  --since today
 
 # 일시 정지 / 해제
-sudo systemctl disable --now check-gcp.timer
-sudo systemctl enable  --now check-gcp.timer
-sudo systemctl disable --now check-gcp-boot.service
-sudo systemctl enable  --now check-gcp-boot.service
+sudo systemctl disable --now check-sys.timer
+sudo systemctl enable  --now check-sys.timer
+sudo systemctl disable --now check-sys-boot.service
+sudo systemctl enable  --now check-sys-boot.service
 ```
 
 #### D) `OnBootSec` vs `OnCalendar`
@@ -411,7 +416,7 @@ SHELL=/bin/sh
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # 모든 인스턴스 공통: 리소스 점검
-*/5 * * * * zenaad /opt/isekai-stalker/check_gcp.sh    >> /var/log/stalker/check_gcp.log    2>&1
+*/5 * * * * zenaad /opt/isekai-stalker/check_sys.sh    >> /var/log/stalker/check_sys.log    2>&1
 
 # xpla 노드 인스턴스에만
 * * * * * zenaad /opt/isekai-stalker/check_xpla.sh     >> /var/log/stalker/check_xpla.log   2>&1
@@ -437,9 +442,9 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 | key                | 발생 조건                                                              | 발생 스크립트     |
 | ------------------ | ---------------------------------------------------------------------- | ----------------- |
-| `gcp`              | CPU/RAM/Swap/Disk 임계 초과                                            | `check_gcp.sh`    |
-| `gcp-booted`       | 재부팅 후 SSH 가능 (boot_id 당 1회, 쿨다운 없음)                       | `check_gcp.sh --boot` |
-| `gcp-dirwatch`     | `GCP_WATCH_DIRS` 직계 파일명 목록 변경 (스냅샷 기준 1회, 쿨다운 없음) | `check_gcp.sh`    |
+| `sys`              | CPU/RAM/Swap/Disk 임계 초과                                            | `check_sys.sh`    |
+| `sys-booted`       | 재부팅 후 SSH 가능 (boot_id 당 1회, 쿨다운 없음)                       | `check_sys.sh --boot` |
+| `sys-dirwatch`     | `SYS_WATCH_DIRS` 직계 파일명 목록 변경 (스냅샷 기준 1회, 쿨다운 없음) | `check_sys.sh`    |
 | `xplad-service`    | `systemctl is-active xplad` 실패                                       | `check_xplad.sh`  |
 | `xplad-rpc`        | 로컬 xplad RPC `/status` 응답 없음 / 파싱 실패                         | `check_xplad.sh`  |
 | `xplad-status`     | xplad `catching_up=true` 또는 블록 높이 차이 초과                      | `check_xplad.sh`  |
@@ -470,13 +475,13 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 상태 파일: `${STATE_DIR}/last_alert.<key>`
 - 파일의 mtime 이 마지막 알림 시각
 - 강제 재발송: `rm ${STATE_DIR}/last_alert.<key>` 후 다음 실행
-- 부팅 알림 (`gcp-booted`) 은 쿨다운이 아니라 `${STATE_DIR}/last_boot_id` 로 중복을 막는다. 강제 재발송: `rm ${STATE_DIR}/last_boot_id`
+- 부팅 알림 (`sys-booted`) 은 쿨다운이 아니라 `${STATE_DIR}/last_boot_id` 로 중복을 막는다. 강제 재발송: `rm ${STATE_DIR}/last_boot_id`
 
 **Cooldown 동작 예** (`ALERT_COOLDOWN=1800`):
 ```
-14:00:00  alert sent      (key=gcp)
-14:01:00  alert suppressed (key=gcp, 60s since last < cooldown 1800s)
-14:30:01  alert sent      (key=gcp)   ← 1801초 경과로 재발송
+14:00:00  alert sent      (key=sys)
+14:01:00  alert suppressed (key=sys, 60s since last < cooldown 1800s)
+14:30:01  alert sent      (key=sys)   ← 1801초 경과로 재발송
 ```
 
 ---
@@ -484,7 +489,7 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 ## 8. Slack 메시지 포맷
 
 ```
-🚨 *[xpla-node-01] GCP 리소스 임계치 초과*
+🚨 *[xpla-node-01] 머신 리소스 임계치 초과*
 현재 사용량: CPU=95.0%  RAM=92.0%  Swap=15.8%
 
 • CPU: 95.0% (임계 90%)
@@ -492,7 +497,7 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 ```
 
 ```
-✅ *[xpla-node-01] GCP 인스턴스 부팅 완료 — SSH 접속 가능*
+✅ *[xpla-node-01] 머신 부팅 완료 — SSH 접속 가능*
 • hostname: xpla-node-01
 • boot time: 2026-08-16 02:01:03
 • uptime: 18s
@@ -625,19 +630,19 @@ DAO2VOTE_VOTER_ADDRESS="xpla1yourvalidatoroperatororaccount..."
 
 ## 10. 동작 원리 요약
 
-### `check_gcp.sh`
+### `check_sys.sh`
 1. `/proc/stat` 을 1초 간격 2회 샘플링하여 CPU 사용률 계산
 2. `LC_ALL=C free` 출력을 `awk` 로 파싱하여 RAM / Swap 사용률
 3. `DISK_MOUNTPOINTS` 의 각 경로에 대해 `df -P` 사용률
-4. 임계 초과 항목이 있으면 한 번에 모아 Slack 알림 (key=`gcp`)
-5. `GCP_WATCH_DIRS` 가 있으면 각 경로의 직계 항목 이름(`ls -1A`)을 `$STATE_DIR/last_dirwatch.*` 와 비교. 첫 관측은 기준선만 저장. 이후 추가/삭제되면 `:warning:` 알림 (key=`gcp-dirwatch`). Slack 성공 후에만 스냅샷 갱신. `ALERT_COOLDOWN` 없음. 내용은 비교하지 않으며 재귀하지 않음
+4. 임계 초과 항목이 있으면 한 번에 모아 Slack 알림 (key=`sys`)
+5. `SYS_WATCH_DIRS` 가 있으면 각 경로의 직계 항목 이름(`ls -1A`)을 `$STATE_DIR/last_dirwatch.*` 와 비교. 첫 관측은 기준선만 저장. 이후 추가/삭제되면 `:warning:` 알림 (key=`sys-dirwatch`). Slack 성공 후에만 스냅샷 갱신. `ALERT_COOLDOWN` 없음. 내용은 비교하지 않으며 재귀하지 않음
 
-`--boot` (`check-gcp-boot.service`, 모든 인스턴스에서 부팅 1회):
-1. `GCP_BOOT_NOTIFY=0` 이면 skip
+`--boot` (`check-sys-boot.service`, 모든 인스턴스에서 부팅 1회):
+1. `SYS_BOOT_NOTIFY=0` 이면 skip
 2. `/proc/sys/kernel/random/boot_id` 를 `$STATE_DIR/last_boot_id` 와 비교. 같으면 skip
-3. 다르면 `:white_check_mark:` 정보 알림 (key=`gcp-booted`) 후 boot_id 기록. Slack 실패 시 파일을 쓰지 않아 systemd `Restart=on-failure` 가 재시도
+3. 다르면 `:white_check_mark:` 정보 알림 (key=`sys-booted`) 후 boot_id 기록. Slack 실패 시 파일을 쓰지 않아 systemd `Restart=on-failure` 가 재시도
 4. `ALERT_COOLDOWN` 을 쓰지 않음. 짧은 간격 재부팅도 알린다
-5. 인스턴스 내부에서 `sshd` + 네트워크가 뜬 시점이지, GCP 방화벽/IAP 개방 여부는 확인하지 않음
+5. 인스턴스 내부에서 `sshd` + 네트워크가 뜬 시점이지, 외부 방화벽 개방 여부는 확인하지 않음
 
 ### `check_xpla.sh`
 1. FCD `xplasupply/total` 과 LCD `supply/by_denom?denom=axpla` 를 `$STATE_DIR/last_xpla_supply` 와 비교 (로컬 노드와 무관, 노드가 죽어 있어도 실행). 첫 관측·한쪽만 성공한 경우는 기준선만 저장. 이후 값이 바뀌면 `:warning:` 알림 (key=`xplad-supply`). Slack 시도 후 스냅샷 갱신. `ALERT_COOLDOWN` 없음
@@ -761,8 +766,8 @@ curl -X POST -H 'Content-type: application/json' \
 curl -sS -w '\nHTTP=%{http_code}\n' "$API_HEALTH_URL"
 
 # 스크립트
-./check_gcp.sh       --verbose
-./check_gcp.sh --boot --verbose
+./check_sys.sh       --verbose
+./check_sys.sh --boot --verbose
 ./check_xpla.sh      --verbose
 ./check_osmo.sh      --verbose
 ./check_hermes.sh    --verbose
@@ -785,5 +790,5 @@ ls -la /var/lib/isekai-stalker/
 
 # systemd timer 등록 후 검증
 systemctl list-timers --all | grep check-
-journalctl -u check-gcp.service -u check-gcp-boot.service -u check-xpla.service -u check-osmo.service -u check-hermes.service -u check-collector.service -u check-api.service -u check-ubuntu.service -u check-dao2vote.service --since "10 minutes ago"
+journalctl -u check-sys.service -u check-sys-boot.service -u check-xpla.service -u check-osmo.service -u check-hermes.service -u check-collector.service -u check-api.service -u check-ubuntu.service -u check-dao2vote.service --since "10 minutes ago"
 ```

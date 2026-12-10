@@ -2,7 +2,7 @@
 Description=Ubuntu 업데이트 점검 주기 트리거
 
 [Timer]
-# 부팅 10분 후 첫 실행 (다른 timer 와 충돌 회피: gcp=3, collector=4, xpla=5, api=6, hermes=7),
+# 부팅 10분 후 첫 실행 (다른 timer 와 충돌 회피: sys=3, collector=4, xpla=5, api=6, hermes=7),
 # 이후 6시간마다. apt 캐시는 apt-daily.timer 가 보통 매일 갱신하므로 더 자주 돌릴 가치는 적다.
 OnBootSec=10min
 OnUnitActiveSec=6h

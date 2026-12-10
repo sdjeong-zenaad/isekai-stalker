@@ -11,7 +11,7 @@
 # 시 collector 추가 활성화, 새로 `xpla` 단독 재실행 시 collector disable)
 #
 # NODE_TYPE 지원 값:
-#   gcp        GCP 인스턴스 리소스만 점검 (단독 지정 시 다른 노드 점검 모두 disable)
+#   sys        머신 리소스만 점검 (단독 지정 시 다른 노드 점검 모두 disable)
 #   xpla       XPLA 풀노드        (check-xpla)
 #   osmo       osmosis 풀노드     (check-osmo)
 #   hermes     hermes IBC relayer (check-hermes)
@@ -20,21 +20,21 @@
 #   ubuntu     Ubuntu/Debian 패키지 업데이트 점검 (check-ubuntu) — 보안 업데이트 정보성 알림
 #   dao2vote   XPLA DAO 투표 마감 감시 (check-dao2vote) — 미투표 시 마감 N시간 전 경고
 #
-# check-gcp.timer 와 check-gcp-boot.service 는 모든 경우에 자동 활성화됩니다
-# (GCP 리소스 점검 + 재부팅 후 SSH 가능 알림은 공통).
+# check-sys.timer 와 check-sys-boot.service 는 모든 경우에 자동 활성화됩니다
+# (머신 리소스 점검 + 재부팅 후 SSH 가능 알림은 공통).
 #
 # 환경변수 (선택):
 #   SVC_USER, SVC_GROUP, INSTALL_DIR, STATE_DIR, LOG_DIR
 #
 # 예시:
-#   sudo ./systemd/install.sh gcp                  # GCP 리소스 점검만
-#   sudo ./systemd/install.sh xpla                 # GCP + xpla
-#   sudo ./systemd/install.sh xpla collector       # GCP + xpla + collector (한 머신)
-#   sudo ./systemd/install.sh api                  # GCP + api
-#   sudo ./systemd/install.sh hermes               # GCP + hermes
-#   sudo ./systemd/install.sh xpla ubuntu          # GCP + xpla + Ubuntu 업데이트 점검
-#   sudo ./systemd/install.sh dao2vote             # GCP + DAO 투표 마감 감시
-#   sudo ./systemd/install.sh xpla dao2vote        # GCP + xpla + DAO 투표 마감 감시
+#   sudo ./systemd/install.sh sys                  # 머신 리소스 점검만
+#   sudo ./systemd/install.sh xpla                 # 머신 + xpla
+#   sudo ./systemd/install.sh xpla collector       # 머신 + xpla + collector (한 머신)
+#   sudo ./systemd/install.sh api                  # 머신 + api
+#   sudo ./systemd/install.sh hermes               # 머신 + hermes
+#   sudo ./systemd/install.sh xpla ubuntu          # 머신 + xpla + Ubuntu 업데이트 점검
+#   sudo ./systemd/install.sh dao2vote             # 머신 + DAO 투표 마감 감시
+#   sudo ./systemd/install.sh xpla dao2vote        # 머신 + xpla + DAO 투표 마감 감시
 #   sudo SVC_USER=other-user ./systemd/install.sh xpla
 #
 # 동작:
@@ -52,7 +52,7 @@
 #      + collector / api 포함 시: [init] 에서 탐지한 pm2 디렉터리를 해당 service 의
 #        PATH 끝에 append
 #      + 이전 버전의 check-xplad.* (rename: xplad → xpla) 가 남아있다면 자동 정리
-#   5) check-gcp.timer + check-gcp-boot.service + 명시된 NODE_TYPE 각각의
+#   5) check-sys.timer + check-sys-boot.service + 명시된 NODE_TYPE 각각의
 #      check-<X>.timer 를 enable --now, 명시되지 않은 노드 timer 는
 #      (켜져 있었다면) disable --now 로 reconcile
 #   설치 완료 후 NODE_TYPES 에 collector / api 포함 시 발견한 pm2 절대경로를 요약 출력에 표시
@@ -84,20 +84,20 @@ esac
 NODE_TYPES=""
 for arg in "$@"; do
     case "$arg" in
-        xpla|osmo|hermes|collector|api|ubuntu|dao2vote|gcp)
+        xpla|osmo|hermes|collector|api|ubuntu|dao2vote|sys)
             case " $NODE_TYPES " in
                 *" $arg "*) : ;;  # 이미 포함
                 *) NODE_TYPES="${NODE_TYPES:+$NODE_TYPES }$arg" ;;
             esac
             ;;
         *)
-            echo "[ERROR] 알 수 없는 NODE_TYPE: '$arg' (지원: gcp, xpla, osmo, hermes, collector, api, ubuntu, dao2vote)" >&2
+            echo "[ERROR] 알 수 없는 NODE_TYPE: '$arg' (지원: sys, xpla, osmo, hermes, collector, api, ubuntu, dao2vote)" >&2
             exit 1
             ;;
     esac
 done
 
-# 멤버십 helper. gcp 는 항상 활성화되므로 별도 처리 불필요.
+# 멤버십 helper. sys 는 항상 활성화되므로 별도 처리 불필요.
 has_node_type() {
     case " $NODE_TYPES " in
         *" $1 "*) return 0 ;;
@@ -199,7 +199,7 @@ if has_node_type collector || has_node_type api; then
     fi
 fi
 
-for f in check_gcp.sh check_xpla.sh check_osmo.sh check_hermes.sh \
+for f in check_sys.sh check_xpla.sh check_osmo.sh check_hermes.sh \
          check_collector.sh check_api.sh check_ubuntu.sh check_dao2vote.sh \
          config-path.sh config.env.sample; do
     [ -r "$SRC_DIR/$f" ] || { echo "[ERROR] $SRC_DIR/$f 없음" >&2; exit 1; }
@@ -209,7 +209,7 @@ if has_node_type hermes \
     echo "[ERROR] $SRC_DIR/ibc.env 또는 ibc.env.sample 없음 (hermes 인스턴스에는 필수)" >&2
     exit 1
 fi
-for u in check-gcp.service check-gcp.timer check-gcp-boot.service \
+for u in check-sys.service check-sys.timer check-sys-boot.service \
          check-xpla.service check-xpla.timer \
          check-osmo.service check-osmo.timer \
          check-hermes.service check-hermes.timer \
@@ -224,7 +224,7 @@ done
 echo "[1/5] 설치 경로 준비: $INSTALL_DIR"
 install -d -m 755 "$INSTALL_DIR"
 install -m 644 "$SRC_DIR/config-path.sh" "$INSTALL_DIR/config-path.sh"
-install -m 755 "$SRC_DIR/check_gcp.sh"       "$INSTALL_DIR/check_gcp.sh"
+install -m 755 "$SRC_DIR/check_sys.sh"       "$INSTALL_DIR/check_sys.sh"
 install -m 755 "$SRC_DIR/check_xpla.sh"      "$INSTALL_DIR/check_xpla.sh"
 install -m 755 "$SRC_DIR/check_osmo.sh"      "$INSTALL_DIR/check_osmo.sh"
 install -m 755 "$SRC_DIR/check_hermes.sh"    "$INSTALL_DIR/check_hermes.sh"
@@ -298,7 +298,7 @@ echo "[3/5] 로그 디렉터리: $LOG_DIR"
 install -d -o "$SVC_USER" -g "$SVC_GROUP" -m 755 "$LOG_DIR"
 
 echo "[4/5] systemd unit 배치: $UNIT_DIR"
-for u in check-gcp.service check-gcp.timer check-gcp-boot.service \
+for u in check-sys.service check-sys.timer check-sys-boot.service \
          check-xpla.service check-xpla.timer \
          check-osmo.service check-osmo.timer \
          check-hermes.service check-hermes.timer \
@@ -356,7 +356,7 @@ fi
 
 # show-checker.sh.skel 템플릿의 __NODE_UNIT_FLAGS__ 를 활성 노드 점검 service 의
 # `-u` 플래그 목록으로 치환하여 SVC_USER 홈에 `show-checker.sh` 로 배치.
-# NODE_TYPES="gcp" (단독) 일 경우는 빈 문자열로 치환되어 check-gcp.service 만 추적된다.
+# NODE_TYPES="sys" (단독) 일 경우는 빈 문자열로 치환되어 check-sys.service 만 추적된다.
 node_unit_flags=""
 for n in xpla osmo hermes collector api ubuntu dao2vote; do
     if has_node_type "$n"; then
@@ -380,8 +380,18 @@ fi
 echo "[5/5] 활성화 (NODE_TYPES=[$NODE_TYPES])"
 systemctl daemon-reload
 
+# 이전 이름의 타이머와 부팅 알림을 먼저 중지해 중복 실행을 막는다.
+for unit in check-gcp.timer check-gcp-boot.service; do
+    if [ -e "$UNIT_DIR/$unit" ]; then
+        systemctl disable --now "$unit"
+    fi
+done
+if [ -e "$UNIT_DIR/check-gcp.service" ]; then
+    systemctl stop check-gcp.service
+fi
+
 # Reconcile: 명시되지 않은 노드 점검 timer 는 (이전에 켜져 있었다면) 비활성화.
-#   NODE_TYPES="gcp" (단독) 일 경우 모든 노드 timer 가 disable 된다.
+#   NODE_TYPES="sys" (단독) 일 경우 모든 노드 timer 가 disable 된다.
 for n in xpla osmo hermes collector api ubuntu dao2vote; do
     if has_node_type "$n"; then
         continue
@@ -394,15 +404,15 @@ for n in xpla osmo hermes collector api ubuntu dao2vote; do
     systemctl disable --now "$unit" 2>/dev/null || true
 done
 
-# 활성화: check-gcp.timer / check-gcp-boot.service 는 항상, 그리고 명시된 각 NODE_TYPE 의 timer.
-declare -a timers_to_enable=("check-gcp.timer")
+# 활성화: check-sys.timer / check-sys-boot.service 는 항상, 그리고 명시된 각 NODE_TYPE 의 timer.
+declare -a timers_to_enable=("check-sys.timer")
 for n in xpla osmo hermes collector api ubuntu dao2vote; do
     if has_node_type "$n"; then
         timers_to_enable+=("check-${n}.timer")
     fi
 done
 systemctl enable --now "${timers_to_enable[@]}"
-systemctl enable --now check-gcp-boot.service
+systemctl enable --now check-sys-boot.service
 
 echo
 echo "=== 등록된 타이머 ==="
@@ -426,18 +436,18 @@ fi
 
 echo
 echo "설치 완료. 로그 확인:"
-echo "  journalctl -u check-gcp.service --since today"
-echo "  journalctl -u check-gcp-boot.service --since today"
-enabled_non_gcp=""
+echo "  journalctl -u check-sys.service --since today"
+echo "  journalctl -u check-sys-boot.service --since today"
+enabled_non_sys=""
 for n in xpla osmo hermes collector api ubuntu dao2vote; do
     if has_node_type "$n"; then
         echo "  journalctl -u check-${n}.service --since today"
-        enabled_non_gcp="${enabled_non_gcp:+$enabled_non_gcp }check-${n}"
+        enabled_non_sys="${enabled_non_sys:+$enabled_non_sys }check-${n}"
     fi
 done
-if [ -n "$enabled_non_gcp" ]; then
-    echo "  $SHOW_CHECKER_DST   # check-gcp + $enabled_non_gcp journal 실시간 추적"
+if [ -n "$enabled_non_sys" ]; then
+    echo "  $SHOW_CHECKER_DST   # check-sys + $enabled_non_sys journal 실시간 추적"
 else
-    echo "  $SHOW_CHECKER_DST   # check-gcp journal 실시간 추적"
+    echo "  $SHOW_CHECKER_DST   # check-sys journal 실시간 추적"
 fi
 echo "    (위 파일은 $SVC_USER 계정의 홈에 있습니다. 해당 계정으로 ssh 한 뒤 \`~/show-checker.sh\` 호출)"

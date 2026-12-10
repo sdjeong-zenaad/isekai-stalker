@@ -1,5 +1,5 @@
 [Unit]
-Description=GCP 인스턴스 부팅 완료 알림 (SSH 가능)
+Description=머신 부팅 완료 알림 (SSH 가능)
 After=network-online.target ssh.service
 Wants=network-online.target
 # ssh.service 가 없는 환경에서도 unit 은 기동 (After 만 순서 힌트)
@@ -9,7 +9,7 @@ Type=oneshot
 User=zenaad
 Group=zenaad
 WorkingDirectory=/opt/isekai-stalker
-ExecStart=/opt/isekai-stalker/check_gcp.sh --boot
+ExecStart=/opt/isekai-stalker/check_sys.sh --boot
 # Slack 전송 실패 시 재시도. 성공(또는 boot_id 이미 기록)하면 이번 부팅에서 다시 안 돈다.
 Restart=on-failure
 RestartSec=15s

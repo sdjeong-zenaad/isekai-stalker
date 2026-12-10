@@ -2,7 +2,7 @@
 Description=XPLA DAO 투표 마감 감시 주기 트리거
 
 [Timer]
-# 부팅 8분 후 첫 실행 (다른 timer 와 충돌 회피: gcp=3 … ubuntu=10),
+# 부팅 8분 후 첫 실행 (다른 timer 와 충돌 회피: sys=3 … ubuntu=10),
 # 이후 15분마다 — 1시간 임계를 놓치지 않도록 비교적 짧은 주기.
 OnBootSec=8min
 OnUnitActiveSec=15min

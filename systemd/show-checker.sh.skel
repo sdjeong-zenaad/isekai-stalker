@@ -9,8 +9,8 @@
 #                            목록으로 치환합니다.
 #     예 1) NODE_TYPES="xpla collector"
 #           → `-u check-xpla.service -u check-collector.service`
-#     예 2) NODE_TYPES="gcp" (gcp 단독)
-#           → `` (빈 문자열, check-gcp.service + check-gcp-boot.service 만 추적)
+#     예 2) NODE_TYPES="sys" (sys 단독)
+#           → `` (빈 문자열, check-sys.service + check-sys-boot.service 만 추적)
 #     예 3) NODE_TYPES="xpla ubuntu"
 #           → `-u check-xpla.service -u check-ubuntu.service`
 #     예 4) NODE_TYPES="xpla dao2vote"
@@ -23,6 +23,6 @@
 #   ~/show-checker.sh
 # =============================================================================
 
-journalctl -o short-iso -u check-gcp.service -u check-gcp-boot.service __NODE_UNIT_FLAGS__ --since today -f
+journalctl -o short-iso -u check-sys.service -u check-sys-boot.service __NODE_UNIT_FLAGS__ --since today -f
 
 systemctl list-timers --all | grep check-
