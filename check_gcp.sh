@@ -46,6 +46,7 @@ if [ ! -r "$ENV_FILE" ]; then
 fi
 # shellcheck disable=SC1090
 . "$ENV_FILE"
+printf '설정 로드: config.env=%s\n' "$ENV_FILE"
 
 [ "$_pre_gcp_boot_set" -eq 1 ] && GCP_BOOT_NOTIFY="$_pre_gcp_boot"
 [ "$_pre_state_set" -eq 1 ] && STATE_DIR="$_pre_state"

@@ -35,6 +35,7 @@ if [ ! -r "$ENV_FILE" ]; then
 fi
 # shellcheck disable=SC1090
 . "$ENV_FILE"
+printf '설정 로드: config.env=%s\n' "$ENV_FILE"
 
 if [ ! -r "$IBC_ENV_FILE" ]; then
     printf '[ERROR] hermes 전용 env 파일을 찾을 수 없습니다: %s\n' "$IBC_ENV_FILE" >&2
@@ -43,6 +44,7 @@ if [ ! -r "$IBC_ENV_FILE" ]; then
 fi
 # shellcheck disable=SC1090
 . "$IBC_ENV_FILE"
+printf '설정 로드: ibc.env=%s\n' "$IBC_ENV_FILE"
 
 VERBOSE=0
 [ "${1:-}" = "--verbose" ] && VERBOSE=1

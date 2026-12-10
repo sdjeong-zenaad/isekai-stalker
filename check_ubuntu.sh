@@ -39,6 +39,7 @@ if [ ! -r "$ENV_FILE" ]; then
 fi
 # shellcheck disable=SC1090
 . "$ENV_FILE"
+printf '설정 로드: config.env=%s\n' "$ENV_FILE"
 
 VERBOSE=0
 [ "${1:-}" = "--verbose" ] && VERBOSE=1
